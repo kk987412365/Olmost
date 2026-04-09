@@ -1,0 +1,20 @@
+[
+  {
+    "group_name": "理專群",
+    "enabled": true,
+    "terms": ["理專", "理財專員", "理財人員"],
+    "remark": "常用稱呼"
+  },
+  {
+    "group_name": "開戶群",
+    "enabled": true,
+    "terms": ["開戶", "開立帳戶", "辦戶頭","戶頭"],
+    "remark": ""
+  },
+  {
+    "group_name": "保險",
+    "enabled": true,
+    "terms": ["保險", "保單"],
+    "remark": ""
+  }
+]
