@@ -12,6 +12,7 @@ run_*/
 reports/
 transcripts/
 temp/
+artifacts/
 
 **/ggml-*.bin
 **/temp_audio.wav

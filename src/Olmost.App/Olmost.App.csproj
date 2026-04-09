@@ -5,6 +5,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="..\..\synonyms.json" Link="defaults\synonyms.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\license.md" Link="license.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="NAudio" Version="2.3.0" />
     <PackageReference Include="Whisper.net" Version="1.9.1-preview1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1-preview1" />

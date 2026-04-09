@@ -10,10 +10,13 @@ internal static class Program
         ApplicationConfiguration.Initialize();
 
         var modelLocator = new WhisperModelLocator();
+        var synonymStore = new ManagedSynonymFileStore(
+            AppStoragePaths.GetManagedSynonymDirectory(),
+            AppStoragePaths.GetBundledDefaultSynonymPath());
         var batchProcessor = new AudioBatchProcessor(
             new NAudioAudioConverter(),
             new WhisperAudioTranscriber(modelLocator));
 
-        Application.Run(new MainForm(batchProcessor));
+        Application.Run(new MainForm(batchProcessor, synonymStore));
     }
 }

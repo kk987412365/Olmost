@@ -19,6 +19,9 @@ internal static class Program
         RunTest("SearchEngine uses synonym group for wildcard keyword", SearchEngine_UsesSynonymGroupForWildcardKeyword);
         RunTest("SearchEngine ignores timestamp tags and returns combined time range", SearchEngine_IgnoresTimestampTagsAndReturnsCombinedTimeRange);
         RunTest("HTML report lists time range and nearby context", HtmlReportBuilder_ListsTimeRangeAndNearbyContext);
+        RunTest("ManagedSynonymFileStore seeds managed file from default", ManagedSynonymFileStore_SeedsManagedFileFromDefault);
+        RunTest("ManagedSynonymFileStore imports valid file and creates backup", ManagedSynonymFileStore_ImportsValidFileAndCreatesBackup);
+        RunTest("ManagedSynonymFileStore exports managed file", ManagedSynonymFileStore_ExportsManagedFile);
         await RunAsyncTest("AudioBatchProcessor writes transcript and report next to audio", AudioBatchProcessor_WritesTranscriptAndReportNextToAudio);
         await RunAsyncTest("AudioBatchProcessor reuses existing transcripts", AudioBatchProcessor_ReusesExistingTranscripts);
         await RunAsyncTest("AudioBatchProcessor rejects full mode without audio", AudioBatchProcessor_RejectsFullModeWithoutAudio);
@@ -301,6 +304,147 @@ internal static class Program
             AssertTrue(html.Contains("時間區間", StringComparison.Ordinal), "HTML report should display the time range label.");
             AssertTrue(html.Contains("00:00:09 -&gt; 00:00:15", StringComparison.Ordinal), "HTML report should encode the matched time range.");
             AssertTrue(html.Contains("前後 20 字", StringComparison.Ordinal), "HTML report should label the nearby context snippet.");
+        }
+        finally
+        {
+            DeleteDirectory(tempDir);
+        }
+    }
+
+    private static void ManagedSynonymFileStore_SeedsManagedFileFromDefault()
+    {
+        var tempDir = CreateTempDirectory();
+
+        try
+        {
+            var defaultsDir = Path.Combine(tempDir, "defaults");
+            var managedDir = Path.Combine(tempDir, "managed");
+            Directory.CreateDirectory(defaultsDir);
+
+            var defaultPath = Path.Combine(defaultsDir, "synonyms.json");
+            File.WriteAllText(
+                defaultPath,
+                """
+                [
+                  {
+                    "group_name": "family",
+                    "enabled": true,
+                    "terms": ["inheritance", "succession"],
+                    "remark": ""
+                  }
+                ]
+                """,
+                new UTF8Encoding(true));
+
+            var store = new ManagedSynonymFileStore(managedDir, defaultPath);
+            var summary = store.EnsureReady();
+
+            AssertTrue(File.Exists(store.ManagedFilePath), "Managed synonym file should be created from the bundled default.");
+            AssertEqual(1, summary.TotalGroups, "Expected one synonym group after seeding the managed file.");
+            AssertEqual(1, summary.EnabledGroups, "Expected one enabled synonym group after seeding the managed file.");
+        }
+        finally
+        {
+            DeleteDirectory(tempDir);
+        }
+    }
+
+    private static void ManagedSynonymFileStore_ImportsValidFileAndCreatesBackup()
+    {
+        var tempDir = CreateTempDirectory();
+
+        try
+        {
+            var defaultsDir = Path.Combine(tempDir, "defaults");
+            var managedDir = Path.Combine(tempDir, "managed");
+            Directory.CreateDirectory(defaultsDir);
+
+            var defaultPath = Path.Combine(defaultsDir, "synonyms.json");
+            File.WriteAllText(
+                defaultPath,
+                """
+                [
+                  {
+                    "group_name": "seed",
+                    "enabled": true,
+                    "terms": ["alpha", "beta"],
+                    "remark": ""
+                  }
+                ]
+                """,
+                new UTF8Encoding(true));
+
+            var importPath = Path.Combine(tempDir, "import.json");
+            File.WriteAllText(
+                importPath,
+                """
+                [
+                  {
+                    "group_name": "advisor",
+                    "enabled": true,
+                    "terms": ["financial advisor", "advisor"],
+                    "remark": ""
+                  },
+                  {
+                    "group_name": "policy",
+                    "enabled": false,
+                    "terms": ["insurance", "policy"],
+                    "remark": ""
+                  }
+                ]
+                """,
+                new UTF8Encoding(true));
+
+            var store = new ManagedSynonymFileStore(managedDir, defaultPath);
+            store.EnsureReady();
+            var result = store.ImportFrom(importPath);
+
+            AssertEqual(2, result.Summary.TotalGroups, "Import should replace the managed synonym file with the imported groups.");
+            AssertEqual(1, result.Summary.EnabledGroups, "Import should keep the enabled-group count from the imported file.");
+            AssertTrue(!string.IsNullOrWhiteSpace(result.BackupFilePath), "Import should create a backup of the previous managed synonym file.");
+            AssertTrue(File.Exists(result.BackupFilePath), "The backup file should exist after importing.");
+        }
+        finally
+        {
+            DeleteDirectory(tempDir);
+        }
+    }
+
+    private static void ManagedSynonymFileStore_ExportsManagedFile()
+    {
+        var tempDir = CreateTempDirectory();
+
+        try
+        {
+            var defaultsDir = Path.Combine(tempDir, "defaults");
+            var managedDir = Path.Combine(tempDir, "managed");
+            Directory.CreateDirectory(defaultsDir);
+
+            var defaultPath = Path.Combine(defaultsDir, "synonyms.json");
+            File.WriteAllText(
+                defaultPath,
+                """
+                [
+                  {
+                    "group_name": "claim",
+                    "enabled": true,
+                    "terms": ["claim", "insurance claim"],
+                    "remark": ""
+                  }
+                ]
+                """,
+                new UTF8Encoding(true));
+
+            var store = new ManagedSynonymFileStore(managedDir, defaultPath);
+            store.EnsureReady();
+
+            var exportedPath = store.ExportTo(Path.Combine(tempDir, "exported", "custom_synonyms"));
+            var managedContent = File.ReadAllText(store.ManagedFilePath, new UTF8Encoding(true));
+            var exportedContent = File.ReadAllText(exportedPath, new UTF8Encoding(true));
+
+            AssertTrue(File.Exists(exportedPath), "Export should copy the managed synonym file to the requested destination.");
+            AssertTrue(exportedPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase), "Export should force a .json file extension.");
+            AssertEqual(managedContent, exportedContent, "Exported synonym file content should match the managed synonym file.");
         }
         finally
         {
