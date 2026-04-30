@@ -8,22 +8,40 @@ namespace Olmost.App;
 public sealed class WhisperAudioTranscriber : IAudioTranscriber
 {
     private readonly WhisperModelLocator modelLocator;
-    private string? resolvedModelPath;
+    private readonly Dictionary<string, string> resolvedModelPaths = new(StringComparer.OrdinalIgnoreCase);
 
     public WhisperAudioTranscriber(WhisperModelLocator modelLocator)
     {
         this.modelLocator = modelLocator;
     }
 
-    public string ModelPath => resolvedModelPath ??= modelLocator.ResolveModelPath();
+    public string ModelPath => ResolveModelPath();
 
-    public async Task<string> TranscribeAsync(string wavePath, CancellationToken cancellationToken = default)
+    public string ResolveModelPath(string preferredModelName = "")
+    {
+        var cacheKey = string.IsNullOrWhiteSpace(preferredModelName)
+            ? string.Empty
+            : Path.GetFileName(preferredModelName.Trim());
+
+        if (!resolvedModelPaths.TryGetValue(cacheKey, out var resolvedModelPath))
+        {
+            resolvedModelPath = modelLocator.ResolveModelPath(cacheKey);
+            resolvedModelPaths[cacheKey] = resolvedModelPath;
+        }
+
+        return resolvedModelPath;
+    }
+
+    public async Task<string> TranscribeAsync(
+        string wavePath,
+        string preferredModelName = "",
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(wavePath);
 
         var builder = new StringBuilder();
 
-        using var factory = WhisperFactory.FromPath(ModelPath);
+        using var factory = WhisperFactory.FromPath(ResolveModelPath(preferredModelName));
         using var processor = factory.CreateBuilder()
             .WithLanguage("zh")
             .Build();

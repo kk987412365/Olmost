@@ -9,6 +9,7 @@ public sealed class MainForm : Form
     private readonly ManagedSynonymFileStore synonymStore;
     private readonly TextBox keywordsTextBox;
     private readonly TextBox sourceFolderTextBox;
+    private readonly ComboBox modelComboBox;
     private readonly TextBox synonymsSummaryTextBox;
     private readonly Button fullProcessButton;
     private readonly Button searchOnlyButton;
@@ -34,7 +35,7 @@ public sealed class MainForm : Form
 
         var workingArea = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1600, 900);
 
-        Text = "Olmost 語音轉文字與模糊搜尋";
+        Text = "Olmost 語音逐字搜尋工具";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(1280, 860);
         Size = new Size(
@@ -49,14 +50,14 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Padding = new Padding(12),
         };
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 176F));
+        rootLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 220F));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var inputGroup = new GroupBox
         {
-            Text = "批次處理設定",
+            Text = "搜尋設定",
             Dock = DockStyle.Fill,
             Padding = new Padding(14, 12, 14, 12),
             Margin = Padding.Empty,
@@ -65,25 +66,27 @@ public sealed class MainForm : Form
         var inputLayout = new TableLayoutPanel
         {
             ColumnCount = 3,
-            RowCount = 3,
+            RowCount = 4,
             Dock = DockStyle.Fill,
             Margin = Padding.Empty,
             Padding = Padding.Empty,
         };
         inputLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160F));
         inputLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        inputLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 196F));
+        inputLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220F));
+        inputLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
         inputLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
         inputLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
         inputLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
 
-        keywordsTextBox = CreateTextBox("可輸入多組關鍵字，例如 遺產||繼承；留白則自動使用 synonyms.json");
-        sourceFolderTextBox = CreateTextBox("完整處理可放音檔；重複搜尋可放既有逐字稿 .txt");
+        keywordsTextBox = CreateTextBox("輸入關鍵字，可用 || 分隔多組，例如 保單 || 理賠");
+        sourceFolderTextBox = CreateTextBox("選擇含語音檔或既有逐字檔的資料夾");
+        modelComboBox = CreateModelComboBox();
         synonymsSummaryTextBox = CreateReadOnlyTextBox();
 
-        browseSourceFolderButton = CreateActionButton("選擇", BrowseSourceFolderButton_Click);
-        importSynonymsButton = CreateActionButton("匯入", ImportSynonymsButton_Click);
-        exportSynonymsButton = CreateActionButton("匯出", ExportSynonymsButton_Click);
+        browseSourceFolderButton = CreateActionButton("瀏覽資料夾", BrowseSourceFolderButton_Click);
+        importSynonymsButton = CreateActionButton("匯入同義詞", ImportSynonymsButton_Click);
+        exportSynonymsButton = CreateActionButton("匯出同義詞", ExportSynonymsButton_Click);
 
         inputLayout.Controls.Add(CreateFieldLabel("關鍵字"), 0, 0);
         inputLayout.Controls.Add(keywordsTextBox, 1, 0);
@@ -93,9 +96,13 @@ public sealed class MainForm : Form
         inputLayout.Controls.Add(sourceFolderTextBox, 1, 1);
         inputLayout.Controls.Add(CreateActionHostPanel(browseSourceFolderButton), 2, 1);
 
-        inputLayout.Controls.Add(CreateFieldLabel("同義詞資料"), 0, 2);
-        inputLayout.Controls.Add(synonymsSummaryTextBox, 1, 2);
-        inputLayout.Controls.Add(CreateActionHostPanel(importSynonymsButton, exportSynonymsButton), 2, 2);
+        inputLayout.Controls.Add(CreateFieldLabel("Whisper 模型"), 0, 2);
+        inputLayout.Controls.Add(modelComboBox, 1, 2);
+        inputLayout.Controls.Add(new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty }, 2, 2);
+
+        inputLayout.Controls.Add(CreateFieldLabel("同義詞摘要"), 0, 3);
+        inputLayout.Controls.Add(synonymsSummaryTextBox, 1, 3);
+        inputLayout.Controls.Add(CreateActionHostPanel(importSynonymsButton, exportSynonymsButton), 2, 3);
 
         inputGroup.Controls.Add(inputLayout);
 
@@ -108,10 +115,10 @@ public sealed class MainForm : Form
             Margin = new Padding(0, 12, 0, 12),
         };
 
-        fullProcessButton = CreateActionButton("開始完整處理", FullProcessButton_Click);
+        fullProcessButton = CreateActionButton("語音轉逐字後搜尋", FullProcessButton_Click);
         searchOnlyButton = CreateActionButton("只搜尋既有逐字稿", SearchOnlyButton_Click);
-        clearButton = CreateActionButton("清除結果", ClearButton_Click);
-        openOutputFolderButton = CreateActionButton("開啟來源資料夾", OpenOutputFolderButton_Click);
+        clearButton = CreateActionButton("清除畫面", ClearButton_Click);
+        openOutputFolderButton = CreateActionButton("開啟輸出資料夾", OpenOutputFolderButton_Click);
         openOutputFolderButton.Enabled = false;
 
         actionPanel.Controls.Add(fullProcessButton);
@@ -152,7 +159,7 @@ public sealed class MainForm : Form
             Height = 26,
             TextAlign = ContentAlignment.MiddleLeft,
             Font = new Font("Microsoft JhengHei UI", 9.5F, FontStyle.Bold, GraphicsUnit.Point),
-            Text = "尚未開始",
+            Text = "等待開始",
             Margin = new Padding(0, 0, 0, 10),
         };
 
@@ -165,7 +172,7 @@ public sealed class MainForm : Form
             BackColor = SystemColors.Window,
             WordWrap = false,
             Font = new Font("Consolas", 10F, FontStyle.Regular, GraphicsUnit.Point),
-            Text = "這裡會顯示每一個檔案的處理進度。",
+            Text = "這裡會顯示每一步的處理訊息。",
         };
 
         progressLayout.Controls.Add(progressBar, 0, 0);
@@ -176,7 +183,7 @@ public sealed class MainForm : Form
         var statusStrip = new StatusStrip();
         statusLabel = new ToolStripStatusLabel
         {
-            Text = "請選擇來源資料夾。",
+            Text = "請先選擇來源資料夾。",
         };
         statusStrip.Items.Add(statusLabel);
 
@@ -188,7 +195,8 @@ public sealed class MainForm : Form
         Controls.Add(rootLayout);
 
         InitializeManagedSynonyms();
-        SetStatus("請選擇來源資料夾，內建同義詞資料已準備完成。");
+        RefreshModelOptions();
+        SetStatus("準備完成，請輸入關鍵字並選擇來源資料夾。");
     }
 
     private async void FullProcessButton_Click(object? sender, EventArgs e)
@@ -214,6 +222,7 @@ public sealed class MainForm : Form
             var request = new BatchProcessRequest
             {
                 RawKeywords = keywordsTextBox.Text,
+                PreferredModelName = GetSelectedModelName(),
                 AudioFolderPath = sourceFolderTextBox.Text,
                 SynonymsPath = synonymSummary.ManagedFilePath,
                 OutputFolderPath = string.Empty,
@@ -228,45 +237,44 @@ public sealed class MainForm : Form
 
             var modeLabel = response.Summary.UsedExistingTranscriptsOnly
                 ? "只搜尋既有逐字稿"
-                : "完整處理";
+                : "語音轉逐字後搜尋";
 
             progressSummaryLabel.Text = "處理完成：" + modeLabel;
             progressBar.Value = progressBar.Maximum;
-            SetStatus($"處理完成：{modeLabel}，共產出 {response.Summary.HtmlReportPaths.Count} 份報表。");
+            SetStatus($"處理完成：{modeLabel}，共輸出 {response.Summary.HtmlReportPaths.Count} 份報告。");
 
-            AppendProgressLine($"處理完成，共產出 {response.Summary.HtmlReportPaths.Count} 份報表。");
+            AppendProgressLine($"處理完成，共輸出 {response.Summary.HtmlReportPaths.Count} 份報告。");
 
             if (!string.IsNullOrWhiteSpace(response.Summary.TextSummaryPath))
             {
-                AppendProgressLine("批次摘要：" + response.Summary.TextSummaryPath);
+                AppendProgressLine("摘要檔：" + response.Summary.TextSummaryPath);
             }
 
             if (response.Summary.HtmlReportPaths.Count > 0)
             {
-                AppendProgressLine("第一份報表：" + response.Summary.HtmlReportPaths[0]);
+                AppendProgressLine("第一份報告：" + response.Summary.HtmlReportPaths[0]);
             }
 
             MessageBox.Show(
                 this,
-                "批次處理已完成。" + Environment.NewLine +
-                "逐字檔與報表會直接輸出在來源檔案旁，檔名格式為 `*_逐字檔_yyyyMMddHHmmss.txt` 與 `*_Report_yyyyMMddHHmmss.html`。",
+                "批次處理完成。",                 
                 "處理完成",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
         }
         catch (SearchValidationException ex)
         {
-            MessageBox.Show(this, ex.Message, "設定驗證失敗", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            progressSummaryLabel.Text = "處理失敗，請檢查設定。";
+            MessageBox.Show(this, ex.Message, "輸入資料有誤", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            progressSummaryLabel.Text = "處理失敗：請檢查輸入資料";
             AppendProgressLine("失敗：" + ex.Message);
-            SetStatus("處理失敗，請檢查設定。");
+            SetStatus("處理失敗：請檢查輸入資料。");
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "未預期錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            progressSummaryLabel.Text = "處理中發生未預期錯誤。";
-            AppendProgressLine("錯誤：" + ex.Message);
-            SetStatus("處理中發生未預期錯誤。");
+            MessageBox.Show(this, ex.Message, "發生未預期錯誤", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            progressSummaryLabel.Text = "處理失敗：發生未預期錯誤";
+            AppendProgressLine("例外：" + ex.Message);
+            SetStatus("處理失敗：發生未預期錯誤。");
         }
         finally
         {
@@ -281,8 +289,8 @@ public sealed class MainForm : Form
         progressBar.Value = Math.Max(0, Math.Min(info.CurrentFileIndex, safeTotal));
 
         progressSummaryLabel.Text = info.TotalFiles > 0
-            ? $"目前進度：{Math.Min(info.CurrentFileIndex, info.TotalFiles)}/{info.TotalFiles}"
-            : "目前進度：準備中";
+            ? $"處理進度：{Math.Min(info.CurrentFileIndex, info.TotalFiles)}/{info.TotalFiles}"
+            : "處理中...";
 
         SetStatus(info.Message);
 
@@ -301,8 +309,8 @@ public sealed class MainForm : Form
         progressBar.Value = 0;
         progressLogTextBox.Clear();
         progressSummaryLabel.Text = mode == BatchProcessingMode.SearchExistingTranscriptsOnly
-            ? "準備開始搜尋既有逐字稿..."
-            : "準備開始完整處理...";
+            ? "準備搜尋既有逐字稿..."
+            : "準備進行語音轉逐字...";
         AppendProgressLine(progressSummaryLabel.Text);
         SetStatus(progressSummaryLabel.Text);
     }
@@ -328,7 +336,7 @@ public sealed class MainForm : Form
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = "選擇來源資料夾。完整處理可放音檔；只搜尋既有逐字稿可放 .txt。",
+            Description = "選擇含語音檔或逐字檔的資料夾。",
             ShowNewFolderButton = false,
         };
 
@@ -364,22 +372,22 @@ public sealed class MainForm : Form
             RefreshSynonymSummary(result.Summary);
 
             var message = string.IsNullOrWhiteSpace(result.BackupFilePath)
-                ? "已匯入新的同義詞設定。"
-                : "已匯入新的同義詞設定，原設定已備份到：" + Environment.NewLine + result.BackupFilePath;
+                ? "匯入完成，已更新目前使用的同義詞檔。"
+                : "匯入完成，已更新目前使用的同義詞檔，並建立備份：" + Environment.NewLine + result.BackupFilePath;
 
-            AppendProgressLine("已匯入同義詞設定：" + dialog.FileName);
-            SetStatus("已匯入新的同義詞設定。");
+            AppendProgressLine("已匯入同義詞：" + dialog.FileName);
+            SetStatus("匯入同義詞完成。");
             MessageBox.Show(this, message, "匯入完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (SearchValidationException ex)
         {
             MessageBox.Show(this, ex.Message, "匯入失敗", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            SetStatus("匯入同義詞設定失敗。");
+            SetStatus("匯入同義詞失敗。");
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, ex.Message, "匯入失敗", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            SetStatus("匯入同義詞設定時發生錯誤。");
+            SetStatus("匯入同義詞時發生未預期錯誤。");
         }
     }
 
@@ -405,11 +413,11 @@ public sealed class MainForm : Form
             var summary = synonymStore.EnsureReady();
             RefreshSynonymSummary(summary);
 
-            AppendProgressLine("已匯出同義詞設定：" + exportedPath);
-            SetStatus("已匯出同義詞設定。");
+            AppendProgressLine("已匯出同義詞：" + exportedPath);
+            SetStatus("匯出同義詞完成。");
             MessageBox.Show(
                 this,
-                "已匯出目前的同義詞設定：" + Environment.NewLine + exportedPath,
+                "目前使用中的同義詞檔已匯出到：" + Environment.NewLine + exportedPath,
                 "匯出完成",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
@@ -417,12 +425,12 @@ public sealed class MainForm : Form
         catch (SearchValidationException ex)
         {
             MessageBox.Show(this, ex.Message, "匯出失敗", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            SetStatus("匯出同義詞設定失敗。");
+            SetStatus("匯出同義詞失敗。");
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, ex.Message, "匯出失敗", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            SetStatus("匯出同義詞設定時發生錯誤。");
+            SetStatus("匯出同義詞時發生未預期錯誤。");
         }
     }
 
@@ -432,16 +440,16 @@ public sealed class MainForm : Form
         progressBar.Minimum = 0;
         progressBar.Maximum = 1;
         progressBar.Value = 0;
-        progressSummaryLabel.Text = "尚未開始";
-        progressLogTextBox.Text = "這裡會顯示每一個檔案的處理進度。";
-        SetStatus("已清除進度記錄。");
+        progressSummaryLabel.Text = "等待開始";
+        progressLogTextBox.Text = "這裡會顯示每一步的處理訊息。";
+        SetStatus("已清除處理紀錄。");
     }
 
     private void OpenOutputFolderButton_Click(object? sender, EventArgs e)
     {
         if (string.IsNullOrWhiteSpace(lastOutputDirectory) || !Directory.Exists(lastOutputDirectory))
         {
-            MessageBox.Show(this, "目前沒有可開啟的來源資料夾。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "目前沒有可開啟的輸出資料夾。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -463,6 +471,7 @@ public sealed class MainForm : Form
         openOutputFolderButton.Enabled = !isBusy && Directory.Exists(lastOutputDirectory);
         keywordsTextBox.Enabled = !isBusy;
         sourceFolderTextBox.Enabled = !isBusy;
+        modelComboBox.Enabled = !isBusy;
         UseWaitCursor = isBusy;
     }
 
@@ -480,7 +489,7 @@ public sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            synonymsSummaryTextBox.Text = "內建同義詞資料初始化失敗。";
+            synonymsSummaryTextBox.Text = "無法讀取同義詞設定。";
             toolTip.SetToolTip(synonymsSummaryTextBox, ex.Message);
         }
     }
@@ -488,8 +497,47 @@ public sealed class MainForm : Form
     private void RefreshSynonymSummary(SynonymFileSummary summary)
     {
         synonymsSummaryTextBox.Text =
-            $"內建同義詞 {summary.TotalGroups} 組，啟用 {summary.EnabledGroups} 組，最後更新 {summary.LastUpdatedTime:yyyy/MM/dd HH:mm:ss}";
+            $"群組 {summary.TotalGroups} 組，啟用 {summary.EnabledGroups} 組，更新時間 {summary.LastUpdatedTime:yyyy/MM/dd HH:mm:ss}";
         toolTip.SetToolTip(synonymsSummaryTextBox, summary.ManagedFilePath);
+    }
+
+    private string GetSelectedModelName() =>
+        modelComboBox.SelectedItem is ModelOption option
+            ? option.ModelName
+            : WhisperModelLocator.DefaultModelName;
+
+    private void RefreshModelOptions()
+    {
+        var selectedModelName = modelComboBox.SelectedItem is ModelOption option
+            ? option.ModelName
+            : WhisperModelLocator.DefaultModelName;
+        var modelOptions = WhisperModelLocator.SupportedModelNames
+            .Select(modelName => new ModelOption(modelName))
+            .ToArray();
+
+        modelComboBox.BeginUpdate();
+
+        try
+        {
+            modelComboBox.Items.Clear();
+            modelComboBox.Items.AddRange(modelOptions);
+
+            var selectedOption = modelOptions.FirstOrDefault(item =>
+                                     string.Equals(item.ModelName, selectedModelName, StringComparison.OrdinalIgnoreCase))
+                                 ?? modelOptions.FirstOrDefault(item =>
+                                     string.Equals(item.ModelName, WhisperModelLocator.DefaultModelName, StringComparison.OrdinalIgnoreCase))
+                                 ?? modelOptions.FirstOrDefault();
+
+            modelComboBox.SelectedItem = selectedOption;
+        }
+        finally
+        {
+            modelComboBox.EndUpdate();
+        }
+
+        toolTip.SetToolTip(
+            modelComboBox,
+            "模型清單會自動掃描執行目錄與 models 資料夾。新增 ggml-*.bin 後，重新展開下拉選單就能看到。");
     }
 
     private static Label CreateFieldLabel(string text) =>
@@ -509,6 +557,19 @@ public sealed class MainForm : Form
             Margin = new Padding(0, 4, 10, 4),
             PlaceholderText = placeholderText,
         };
+
+    private ComboBox CreateModelComboBox()
+    {
+        var comboBox = new ComboBox
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 4, 10, 4),
+            DropDownStyle = ComboBoxStyle.DropDownList,
+        };
+
+        comboBox.DropDown += (_, _) => RefreshModelOptions();
+        return comboBox;
+    }
 
     private static TextBox CreateReadOnlyTextBox() =>
         new()
@@ -546,10 +607,24 @@ public sealed class MainForm : Form
         {
             Text = text,
             AutoSize = true,
-            MinimumSize = new Size(84, 34),
+            MinimumSize = new Size(96, 34),
             Margin = new Padding(0, 4, 8, 4),
         };
         button.Click += clickHandler;
         return button;
+    }
+
+    private sealed class ModelOption
+    {
+        public ModelOption(string modelName)
+        {
+            ModelName = modelName;
+        }
+
+        public string ModelName { get; }
+
+        public string DisplayName => Path.GetFileNameWithoutExtension(ModelName);
+
+        public override string ToString() => DisplayName;
     }
 }

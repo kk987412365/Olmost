@@ -13,6 +13,7 @@ reports/
 transcripts/
 temp/
 artifacts/
+Source/
 
 **/ggml-*.bin
 **/temp_audio.wav

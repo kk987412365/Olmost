@@ -13,6 +13,8 @@ public sealed class BatchProcessRequest
 {
     public string RawKeywords { get; set; } = string.Empty;
 
+    public string PreferredModelName { get; set; } = string.Empty;
+
     public string AudioFolderPath { get; set; } = string.Empty;
 
     public string SynonymsPath { get; set; } = string.Empty;
@@ -123,6 +125,8 @@ public sealed class SearchResultItem
     public string ContextAfter { get; set; } = string.Empty;
 
     public string MatchTimeRange { get; set; } = string.Empty;
+
+    public int? MatchStartSeconds { get; set; }
 
     public bool HasLeadingEllipsis { get; set; }
 

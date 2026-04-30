@@ -876,6 +876,7 @@ public static class SearchEngine
 
         if (start.HasValue && end.HasValue)
         {
+            result.MatchStartSeconds = (int)Math.Floor(start.Value.TotalSeconds);
             result.MatchTimeRange = FormatTimeRange(start.Value, end.Value);
         }
     }

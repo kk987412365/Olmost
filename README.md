@@ -1,4 +1,4 @@
-# Olmost
+﻿# Olmost
 
 `Olmost` 是一個 Windows 桌面工具，會把資料夾中的語音檔批次轉成逐字稿，再對逐字稿做模糊搜尋並輸出 HTML 報表。
 
@@ -38,12 +38,12 @@
 
 如果來源音檔是 `for_whisper.wav`，會產生：
 
-- `for_whisper_逐字檔_yyyyMMddHHmmss.txt`
-- `for_whisper_Report_yyyyMMddHHmmss.html`
+- `for_whisper_ggml-medium.bin_逐字檔.txt`
+- `for_whisper_ggml-medium.bin_逐字檔_Report_yyyyMMddHHmmss.html`
 
-如果來源是既有逐字稿 `for_whisper_逐字檔_yyyyMMddHHmmss.txt`，重跑搜尋後會產生新的：
+如果來源是既有逐字稿 `for_whisper_ggml-medium.bin_逐字檔.txt`，重跑搜尋後會產生新的：
 
-- `for_whisper_Report_yyyyMMddHHmmss.html`
+- `for_whisper_ggml-medium.bin_逐字檔_Report_yyyyMMddHHmmss.html`
 
 逐字稿格式範例：
 
@@ -115,3 +115,4 @@ powershell -ExecutionPolicy Bypass -File .\run-tests.ps1
 
 - `synonyms.json` 放在專案根目錄時，程式會自動帶入
 - `models/` 內的模型檔體積很大，`.gitignore` 已預設忽略
+

@@ -12,7 +12,12 @@ public interface IAudioTranscriber
 {
     string ModelPath { get; }
 
-    Task<string> TranscribeAsync(string wavePath, CancellationToken cancellationToken = default);
+    string ResolveModelPath(string preferredModelName = "");
+
+    Task<string> TranscribeAsync(
+        string wavePath,
+        string preferredModelName = "",
+        CancellationToken cancellationToken = default);
 }
 
 public interface IAudioBatchProcessor
@@ -25,24 +30,39 @@ public interface IAudioBatchProcessor
 
 public sealed class WhisperModelLocator
 {
+    public const string DefaultModelName = "ggml-medium.bin";
+
     private static readonly string[] PreferredModelNames =
     [
-        "ggml-medium.bin",
+        DefaultModelName,
         "ggml-small.bin",
         "ggml-base.bin",
     ];
 
-    public string ResolveModelPath()
+    public static IReadOnlyList<string> SupportedModelNames => GetSupportedModelNames();
+
+    public string ResolveModelPath(string preferredModelName = "")
     {
+        var normalizedModelName = NormalizeModelName(preferredModelName);
         var environmentPath = Environment.GetEnvironmentVariable("OLMOST_MODEL_PATH");
+
         if (!string.IsNullOrWhiteSpace(environmentPath) && File.Exists(environmentPath))
         {
-            return Path.GetFullPath(environmentPath);
+            var fullEnvironmentPath = Path.GetFullPath(environmentPath);
+            if (string.IsNullOrWhiteSpace(normalizedModelName) ||
+                string.Equals(Path.GetFileName(fullEnvironmentPath), normalizedModelName, StringComparison.OrdinalIgnoreCase))
+            {
+                return fullEnvironmentPath;
+            }
         }
+
+        var candidateModelNames = string.IsNullOrWhiteSpace(normalizedModelName)
+            ? PreferredModelNames
+            : [normalizedModelName];
 
         foreach (var probeDirectory in EnumerateProbeDirectories())
         {
-            foreach (var candidatePath in EnumerateCandidatePaths(probeDirectory))
+            foreach (var candidatePath in EnumerateCandidatePaths(probeDirectory, candidateModelNames))
             {
                 if (File.Exists(candidatePath))
                 {
@@ -51,8 +71,25 @@ public sealed class WhisperModelLocator
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(normalizedModelName))
+        {
+            throw new InvalidOperationException(
+                "找不到指定的 Whisper 模型檔：" + normalizedModelName +
+                "。請確認檔案存在於執行目錄、models 資料夾，或 OLMOST_MODEL_PATH 指向相同檔名。");
+        }
+
         throw new InvalidOperationException(
-            "找不到 Whisper 模型檔。請把 ggml-base.bin / ggml-small.bin / ggml-medium.bin 放到程式資料夾、models 資料夾，或設定 OLMOST_MODEL_PATH。");
+            "找不到 Whisper 模型檔。請將需要的 ggml-*.bin 放在執行目錄或 models 資料夾，或設定 OLMOST_MODEL_PATH。");
+    }
+
+    private static string NormalizeModelName(string preferredModelName)
+    {
+        if (string.IsNullOrWhiteSpace(preferredModelName))
+        {
+            return string.Empty;
+        }
+
+        return Path.GetFileName(preferredModelName.Trim());
     }
 
     private static IEnumerable<string> EnumerateProbeDirectories()
@@ -80,13 +117,82 @@ public sealed class WhisperModelLocator
         }
     }
 
-    private static IEnumerable<string> EnumerateCandidatePaths(string probeDirectory)
+    private static IEnumerable<string> EnumerateCandidatePaths(string probeDirectory, IEnumerable<string> modelNames)
     {
-        foreach (var modelName in PreferredModelNames)
+        foreach (var modelName in modelNames)
         {
             yield return Path.Combine(probeDirectory, modelName);
             yield return Path.Combine(probeDirectory, "models", modelName);
         }
+    }
+
+    private static IReadOnlyList<string> GetSupportedModelNames()
+    {
+        var modelNames = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var preferredModelName in PreferredModelNames)
+        {
+            AddModelName(preferredModelName);
+        }
+
+        var environmentPath = Environment.GetEnvironmentVariable("OLMOST_MODEL_PATH");
+        if (!string.IsNullOrWhiteSpace(environmentPath) && File.Exists(environmentPath))
+        {
+            AddModelName(Path.GetFileName(environmentPath));
+        }
+
+        foreach (var probeDirectory in EnumerateProbeDirectories())
+        {
+            foreach (var discoveredModelPath in EnumerateDiscoveredModelPaths(probeDirectory))
+            {
+                AddModelName(Path.GetFileName(discoveredModelPath));
+            }
+        }
+
+        return modelNames;
+
+        void AddModelName(string? modelName)
+        {
+            if (string.IsNullOrWhiteSpace(modelName))
+            {
+                return;
+            }
+
+            var normalizedModelName = Path.GetFileName(modelName.Trim());
+            if (!string.IsNullOrWhiteSpace(normalizedModelName) && seen.Add(normalizedModelName))
+            {
+                modelNames.Add(normalizedModelName);
+            }
+        }
+    }
+
+    private static IEnumerable<string> EnumerateDiscoveredModelPaths(string probeDirectory)
+    {
+        foreach (var modelDirectory in EnumerateModelDirectories(probeDirectory))
+        {
+            IEnumerable<string> candidatePaths;
+
+            try
+            {
+                candidatePaths = Directory.EnumerateFiles(modelDirectory, "ggml-*.bin", SearchOption.TopDirectoryOnly);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var candidatePath in candidatePaths)
+            {
+                yield return candidatePath;
+            }
+        }
+    }
+
+    private static IEnumerable<string> EnumerateModelDirectories(string probeDirectory)
+    {
+        yield return probeDirectory;
+        yield return Path.Combine(probeDirectory, "models");
     }
 }
 
@@ -101,6 +207,12 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
         ".flac",
         ".wma",
     ];
+
+    private const string TranscriptMarker = "逐字檔";
+
+    private static readonly Regex TimestampSuffixRegex = new(
+        @"^(?<base>.+?)_(?<timestamp>\d{14})$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly IAudioConverter audioConverter;
     private readonly IAudioTranscriber audioTranscriber;
@@ -129,10 +241,17 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
             ? string.Empty
             : Path.Combine(Path.GetTempPath(), "Olmost", "temp_" + batchId);
 
+        var resolvedModelPath = isSearchOnlyMode
+            ? string.Empty
+            : audioTranscriber.ResolveModelPath(request.PreferredModelName);
+        var resolvedModelName = isSearchOnlyMode
+            ? string.Empty
+            : Path.GetFileName(resolvedModelPath);
+
         var response = new BatchProcessResponse();
         response.Summary.UsedExistingTranscriptsOnly = isSearchOnlyMode;
         response.Summary.AudioFilesDiscovered = audioFiles.Count;
-        response.Summary.ModelPath = isSearchOnlyMode ? "N/A" : audioTranscriber.ModelPath;
+        response.Summary.ModelPath = isSearchOnlyMode ? "N/A" : resolvedModelPath;
         response.Summary.RunOutputDirectory = sourceFolderPath;
         response.Summary.TranscriptOutputDirectory = sourceFolderPath;
         response.Summary.ReportOutputDirectory = sourceFolderPath;
@@ -151,6 +270,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
 
                 await ProcessExistingTranscriptsAsync(
                     transcriptFiles,
+                    audioFiles,
                     outputTimestamp,
                     request,
                     response,
@@ -166,13 +286,14 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
                     0,
                     audioFiles.Count,
                     string.Empty,
-                    $"開始完整處理，共 {audioFiles.Count} 個音檔。");
+                    $"開始轉錄與搜尋，共 {audioFiles.Count} 份音檔。");
 
                 await ProcessAudioFilesAsync(
                     audioFiles,
                     tempDirectory,
                     outputTimestamp,
                     request,
+                    resolvedModelName,
                     response,
                     progress,
                     cancellationToken);
@@ -218,6 +339,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
         string tempDirectory,
         string outputTimestamp,
         BatchProcessRequest request,
+        string resolvedModelName,
         BatchProcessResponse response,
         IProgress<BatchProgressInfo>? progress,
         CancellationToken cancellationToken)
@@ -235,16 +357,19 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
                 index + 1,
                 audioFiles.Count,
                 audioFilePath,
-                $"{index + 1}/{audioFiles.Count} 正在處理 {fileName}");
+                $"{index + 1}/{audioFiles.Count} 處理中：{fileName}");
 
             try
             {
                 var tempWavePath = Path.Combine(tempDirectory, Path.GetFileNameWithoutExtension(audioFilePath) + "_" + index + ".wav");
-                var transcriptPath = BuildTranscriptPathForAudio(audioFilePath, outputTimestamp);
-                var reportPath = BuildReportPathForAudio(audioFilePath, outputTimestamp);
+                var transcriptPath = BuildTranscriptPathForAudio(audioFilePath, resolvedModelName);
+                var reportPath = BuildReportPathForTranscript(transcriptPath, outputTimestamp);
 
                 audioConverter.ConvertToWhisperWave(audioFilePath, tempWavePath);
-                var transcript = await audioTranscriber.TranscribeAsync(tempWavePath, cancellationToken);
+                var transcript = await audioTranscriber.TranscribeAsync(
+                    tempWavePath,
+                    resolvedModelName,
+                    cancellationToken);
                 await File.WriteAllTextAsync(
                     transcriptPath,
                     transcript,
@@ -284,7 +409,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
                     index + 1,
                     audioFiles.Count,
                     audioFilePath,
-                    $"{index + 1}/{audioFiles.Count} 已完成 {fileName}");
+                    $"{index + 1}/{audioFiles.Count} 已完成：{fileName}");
             }
             catch (OperationCanceledException)
             {
@@ -300,7 +425,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
                     index + 1,
                     audioFiles.Count,
                     audioFilePath,
-                    $"{index + 1}/{audioFiles.Count} 處理失敗 {fileName} | {ex.Message}");
+                    $"{index + 1}/{audioFiles.Count} 失敗：{fileName} | {ex.Message}");
             }
         }
 
@@ -309,6 +434,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
 
     private async Task ProcessExistingTranscriptsAsync(
         List<string> transcriptFiles,
+        List<string> audioFiles,
         string outputTimestamp,
         BatchProcessRequest request,
         BatchProcessResponse response,
@@ -316,6 +442,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
         CancellationToken cancellationToken)
     {
         var aggregateResponse = CreateAggregateSearchResponse();
+        var sourcePathMap = BuildTranscriptAudioSourceMap(transcriptFiles, audioFiles);
 
         for (var index = 0; index < transcriptFiles.Count; index++)
         {
@@ -328,7 +455,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
                 index + 1,
                 transcriptFiles.Count,
                 transcriptPath,
-                $"{index + 1}/{transcriptFiles.Count} 正在搜尋 {fileName}");
+                $"{index + 1}/{transcriptFiles.Count} 搜尋中：{fileName}");
 
             try
             {
@@ -338,6 +465,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
                         RawKeywords = request.RawKeywords,
                         FolderPath = Path.GetDirectoryName(transcriptPath) ?? string.Empty,
                         SynonymsPath = request.SynonymsPath,
+                        SourcePathMap = sourcePathMap,
                     },
                     transcriptPath);
 
@@ -347,6 +475,9 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
 
                 response.Transcripts.Add(new TranscriptArtifact
                 {
+                    AudioFilePath = sourcePathMap.TryGetValue(transcriptPath, out var audioFilePath)
+                        ? audioFilePath
+                        : string.Empty,
                     TranscriptFilePath = transcriptPath,
                     HtmlReportPath = savedReportPath,
                 });
@@ -359,7 +490,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
                     index + 1,
                     transcriptFiles.Count,
                     transcriptPath,
-                    $"{index + 1}/{transcriptFiles.Count} 已完成 {fileName}");
+                    $"{index + 1}/{transcriptFiles.Count} 已完成：{fileName}");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -368,7 +499,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
                     index + 1,
                     transcriptFiles.Count,
                     transcriptPath,
-                    $"{index + 1}/{transcriptFiles.Count} 處理失敗 {fileName} | {ex.Message}");
+                    $"{index + 1}/{transcriptFiles.Count} 失敗：{fileName} | {ex.Message}");
 
                 throw;
             }
@@ -447,6 +578,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
             MatchedText = source.MatchedText,
             ContextAfter = source.ContextAfter,
             MatchTimeRange = source.MatchTimeRange,
+            MatchStartSeconds = source.MatchStartSeconds,
             HasLeadingEllipsis = source.HasLeadingEllipsis,
             HasTrailingEllipsis = source.HasTrailingEllipsis,
             MatchIndex = source.MatchIndex,
@@ -496,7 +628,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
     {
         if (audioFileCount == 0)
         {
-            throw new SearchValidationException("完整處理模式需要來源資料夾內至少有一個支援的語音檔。");
+            throw new SearchValidationException("轉錄模式未找到可處理的音檔，請確認資料夾內有支援的音訊格式。");
         }
 
         return false;
@@ -506,7 +638,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
     {
         if (transcriptFileCount == 0)
         {
-            throw new SearchValidationException("只搜尋既有逐字稿模式需要來源資料夾內至少有一個 .txt 文字檔。");
+            throw new SearchValidationException("搜尋既有逐字稿模式未找到 .txt 逐字稿檔案。");
         }
 
         return true;
@@ -524,7 +656,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
             return true;
         }
 
-        throw new SearchValidationException("指定的來源資料夾內找不到支援的語音檔，也找不到可重複搜尋的逐字稿文字檔。");
+        throw new SearchValidationException("資料夾內找不到可處理的音檔或逐字稿檔案。");
     }
 
     private static string EnsureOptionalSummaryOutputFolder(string outputFolderPath)
@@ -542,12 +674,12 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
         }
         catch (Exception ex)
         {
-            throw new SearchValidationException("摘要資料夾路徑格式不正確。", ex);
+            throw new SearchValidationException("摘要輸出路徑格式不正確。", ex);
         }
 
         if (File.Exists(fullPath))
         {
-            throw new SearchValidationException("摘要輸出路徑目前是檔案，不是資料夾: " + fullPath);
+            throw new SearchValidationException("摘要輸出位置不能是現有檔案：" + fullPath);
         }
 
         Directory.CreateDirectory(fullPath);
@@ -566,7 +698,7 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
         }
         catch (Exception ex)
         {
-            throw new SearchValidationException("讀取來源資料夾失敗: " + audioFolderPath, ex);
+            throw new SearchValidationException("列舉音檔時發生錯誤：" + audioFolderPath, ex);
         }
     }
 
@@ -588,45 +720,170 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
         return summaryFilePath;
     }
 
-    private static string BuildTranscriptPathForAudio(string audioFilePath, string outputTimestamp)
+    private static string BuildTranscriptPathForAudio(string audioFilePath, string modelName)
     {
         var directory = Path.GetDirectoryName(audioFilePath)!;
         var fileName = Path.GetFileNameWithoutExtension(audioFilePath);
-        return Path.Combine(directory, fileName + "_逐字檔_" + outputTimestamp + ".txt");
-    }
-
-    private static string BuildReportPathForAudio(string audioFilePath, string outputTimestamp)
-    {
-        var directory = Path.GetDirectoryName(audioFilePath)!;
-        var fileName = Path.GetFileNameWithoutExtension(audioFilePath);
-        return Path.Combine(directory, fileName + "_Report_" + outputTimestamp + ".html");
+        var safeModelName = NormalizeModelFileName(modelName);
+        return Path.Combine(directory, fileName + "_" + safeModelName + "_" + TranscriptMarker + ".txt");
     }
 
     private static string BuildReportPathForTranscript(string transcriptPath, string outputTimestamp)
     {
         var directory = Path.GetDirectoryName(transcriptPath)!;
         var transcriptFileName = Path.GetFileNameWithoutExtension(transcriptPath);
-        var match = Regex.Match(
-            transcriptFileName,
-            @"^(?<base>.+?)_逐字檔(?:_(?<transcriptTimestamp>\d{14}))?$",
-            RegexOptions.CultureInvariant);
-
-        if (match.Success)
-        {
-            var baseName = match.Groups["base"].Value;
-            var transcriptTimestamp = match.Groups["transcriptTimestamp"].Success
-                ? match.Groups["transcriptTimestamp"].Value
-                : string.Empty;
-
-            var reportFileName = string.IsNullOrWhiteSpace(transcriptTimestamp)
-                ? baseName + "_Report_" + outputTimestamp + ".html"
-                : baseName + "_Report_" + transcriptTimestamp + "_" + outputTimestamp + ".html";
-
-            return Path.Combine(directory, reportFileName);
-        }
-
         return Path.Combine(directory, transcriptFileName + "_Report_" + outputTimestamp + ".html");
     }
+
+    private static Dictionary<string, string> BuildTranscriptAudioSourceMap(
+        IEnumerable<string> transcriptFiles,
+        IEnumerable<string> audioFiles)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var audioLookupByDirectoryAndName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var audioLookupByBaseName = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var audioFilePath in audioFiles)
+        {
+            var baseName = Path.GetFileNameWithoutExtension(audioFilePath);
+            var directory = Path.GetDirectoryName(audioFilePath) ?? string.Empty;
+            audioLookupByDirectoryAndName[BuildAudioLookupKey(directory, baseName)] = audioFilePath;
+
+            if (!audioLookupByBaseName.TryGetValue(baseName, out var matches))
+            {
+                matches = [];
+                audioLookupByBaseName[baseName] = matches;
+            }
+
+            matches.Add(audioFilePath);
+        }
+
+        foreach (var transcriptPath in transcriptFiles)
+        {
+            var transcriptDirectory = Path.GetDirectoryName(transcriptPath) ?? string.Empty;
+
+            foreach (var candidateBaseName in EnumerateTranscriptAudioBaseNameCandidates(transcriptPath))
+            {
+                if (audioLookupByDirectoryAndName.TryGetValue(
+                    BuildAudioLookupKey(transcriptDirectory, candidateBaseName),
+                    out var sameDirectoryAudioPath))
+                {
+                    map[transcriptPath] = sameDirectoryAudioPath;
+                    break;
+                }
+
+                if (audioLookupByBaseName.TryGetValue(candidateBaseName, out var matches) && matches.Count == 1)
+                {
+                    map[transcriptPath] = matches[0];
+                    break;
+                }
+            }
+        }
+
+        return map;
+    }
+
+    private static IEnumerable<string> EnumerateTranscriptAudioBaseNameCandidates(string transcriptPath)
+    {
+        var fileName = Path.GetFileNameWithoutExtension(transcriptPath);
+        var candidates = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddCandidate(string candidate)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) && seen.Add(candidate))
+            {
+                candidates.Add(candidate);
+            }
+        }
+
+        AddCandidate(fileName);
+
+        if (TryParseGeneratedTranscriptName(fileName, out _, out var audioBaseName, out _, out _))
+        {
+            AddCandidate(audioBaseName);
+        }
+
+        var timestampMatch = TimestampSuffixRegex.Match(fileName);
+        if (timestampMatch.Success)
+        {
+            AddCandidate(timestampMatch.Groups["base"].Value);
+        }
+
+        return candidates;
+    }
+
+    private static bool TryParseGeneratedTranscriptName(
+        string transcriptFileName,
+        out string reportBaseName,
+        out string audioBaseName,
+        out string modelName,
+        out string transcriptTimestamp)
+    {
+        var markerWithPrefix = "_" + TranscriptMarker;
+        var markerIndex = transcriptFileName.LastIndexOf(markerWithPrefix, StringComparison.OrdinalIgnoreCase);
+        if (markerIndex <= 0)
+        {
+            reportBaseName = string.Empty;
+            audioBaseName = string.Empty;
+            modelName = string.Empty;
+            transcriptTimestamp = string.Empty;
+            return false;
+        }
+
+        var suffix = transcriptFileName[(markerIndex + markerWithPrefix.Length)..];
+        transcriptTimestamp = string.Empty;
+        if (suffix.Length > 0)
+        {
+            if (suffix.Length != 15 || suffix[0] != '_' || !suffix[1..].All(char.IsDigit))
+            {
+                reportBaseName = string.Empty;
+                audioBaseName = string.Empty;
+                modelName = string.Empty;
+                return false;
+            }
+
+            transcriptTimestamp = suffix[1..];
+        }
+
+        reportBaseName = transcriptFileName[..markerIndex];
+        if (string.IsNullOrWhiteSpace(reportBaseName))
+        {
+            audioBaseName = string.Empty;
+            modelName = string.Empty;
+            transcriptTimestamp = string.Empty;
+            return false;
+        }
+
+        audioBaseName = reportBaseName;
+        modelName = string.Empty;
+
+        foreach (var supportedModelName in WhisperModelLocator.SupportedModelNames.OrderByDescending(name => name.Length))
+        {
+            var modelSuffix = "_" + supportedModelName;
+            if (reportBaseName.EndsWith(modelSuffix, StringComparison.OrdinalIgnoreCase))
+            {
+                audioBaseName = reportBaseName[..^modelSuffix.Length];
+                modelName = supportedModelName;
+                break;
+            }
+        }
+
+        return true;
+    }
+
+    private static string NormalizeModelFileName(string modelName)
+    {
+        var normalized = string.IsNullOrWhiteSpace(modelName)
+            ? WhisperModelLocator.DefaultModelName
+            : Path.GetFileName(modelName.Trim());
+        return string.IsNullOrWhiteSpace(normalized)
+            ? WhisperModelLocator.DefaultModelName
+            : normalized;
+    }
+
+    private static string BuildAudioLookupKey(string directory, string baseName) =>
+        directory + "|" + baseName;
 
     private static void TryDeleteDirectory(string directoryPath)
     {

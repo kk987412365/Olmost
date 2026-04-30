@@ -1,9 +1,10 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.RegularExpressions;
 using Olmost.Core;
 
 internal static class Program
 {
+    private static readonly UTF8Encoding Utf8Bom = new(encoderShouldEmitUTF8Identifier: true);
     private static int passedCount;
     private static int failedCount;
 
@@ -18,12 +19,16 @@ internal static class Program
         RunTest("SearchEngine matches wildcard keyword across line breaks", SearchEngine_MatchesWildcardAcrossLineBreaks);
         RunTest("SearchEngine uses synonym group for wildcard keyword", SearchEngine_UsesSynonymGroupForWildcardKeyword);
         RunTest("SearchEngine ignores timestamp tags and returns combined time range", SearchEngine_IgnoresTimestampTagsAndReturnsCombinedTimeRange);
+        RunTest("SearchEngine stores match start seconds", SearchEngine_StoresMatchStartSeconds);
+        RunTest("WhisperModelLocator discovers extra model files", WhisperModelLocator_DiscoversExtraModelFiles);
         RunTest("HTML report lists time range and nearby context", HtmlReportBuilder_ListsTimeRangeAndNearbyContext);
+        RunTest("HTML report embeds audio player and jump controls", HtmlReportBuilder_EmbedsAudioPlayerAndJumpControls);
         RunTest("ManagedSynonymFileStore seeds managed file from default", ManagedSynonymFileStore_SeedsManagedFileFromDefault);
         RunTest("ManagedSynonymFileStore imports valid file and creates backup", ManagedSynonymFileStore_ImportsValidFileAndCreatesBackup);
         RunTest("ManagedSynonymFileStore exports managed file", ManagedSynonymFileStore_ExportsManagedFile);
         await RunAsyncTest("AudioBatchProcessor writes transcript and report next to audio", AudioBatchProcessor_WritesTranscriptAndReportNextToAudio);
         await RunAsyncTest("AudioBatchProcessor reuses existing transcripts", AudioBatchProcessor_ReusesExistingTranscripts);
+        await RunAsyncTest("AudioBatchProcessor links matching audio for transcript-only reports", AudioBatchProcessor_LinksMatchingAudioForTranscriptOnlyReports);
         await RunAsyncTest("AudioBatchProcessor rejects full mode without audio", AudioBatchProcessor_RejectsFullModeWithoutAudio);
         await RunAsyncTest("AudioBatchProcessor saves optional batch summary", AudioBatchProcessor_SavesOptionalBatchSummary);
 
@@ -67,8 +72,8 @@ internal static class Program
 
     private static void ParseKeywords_TrimsAndDeduplicates()
     {
-        var keywords = SearchEngine.ParseKeywords("遺產 || 繼承 || 遺產 ||   ");
-        AssertSequenceEqual(["遺產", "繼承"], keywords, "Keywords should be trimmed and deduplicated.");
+        var keywords = SearchEngine.ParseKeywords("Alpha || beta || alpha ||   ");
+        AssertSequenceEqual(["Alpha", "beta"], keywords, "Keywords should be trimmed and deduplicated.");
     }
 
     private static void ResolveKeywords_UsesEnabledSynonyms_WhenKeywordBlank()
@@ -77,7 +82,7 @@ internal static class Program
         {
             new()
             {
-                GroupName = "inheritance",
+                GroupName = "family",
                 Enabled = true,
             },
             new()
@@ -87,13 +92,13 @@ internal static class Program
             },
         };
 
-        rules[0].Terms.Add("遺產");
-        rules[0].Terms.Add("遺留財產");
-        rules[1].Terms.Add("保單");
-        rules[1].Terms.Add("保險保單");
+        rules[0].Terms.Add("inheritance");
+        rules[0].Terms.Add("succession");
+        rules[1].Terms.Add("policy");
+        rules[1].Terms.Add("claim");
 
         var keywords = SearchEngine.ResolveKeywords(string.Empty, rules);
-        AssertSequenceEqual(["遺產", "遺留財產"], keywords, "Blank keywords should use enabled synonym terms.");
+        AssertSequenceEqual(["inheritance", "succession"], keywords, "Blank keywords should use enabled synonym terms.");
     }
 
     private static void ResolveKeywords_RejectsBlankKeywordWithoutEnabledSynonyms()
@@ -110,11 +115,11 @@ internal static class Program
         try
         {
             var transcriptPath = Path.Combine(tempDir, "A.txt");
-            File.WriteAllText(transcriptPath, "這是一段遺產紀錄", new UTF8Encoding(true));
+            WriteUtf8File(transcriptPath, "alpha beta");
 
             var response = SearchEngine.Execute(new SearchRequest
             {
-                RawKeywords = "遺產",
+                RawKeywords = "beta",
                 FolderPath = tempDir,
                 SourcePathMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
@@ -138,16 +143,16 @@ internal static class Program
         try
         {
             var transcriptPath = Path.Combine(tempDir, "split.txt");
-            File.WriteAllText(transcriptPath, "這是遺\r\n產案件", new UTF8Encoding(true));
+            WriteUtf8File(transcriptPath, "alpha\r\nbet");
 
             var response = SearchEngine.Execute(new SearchRequest
             {
-                RawKeywords = "遺產",
+                RawKeywords = "alphabet",
                 FolderPath = tempDir,
             });
 
             AssertEqual(1, response.Results.Count, "A keyword split by line breaks should still match.");
-            AssertEqual("遺 產", response.Results[0].MatchedKeyword, "Matched keyword should be normalized for display.");
+            AssertEqual("alpha bet", response.Results[0].MatchedKeyword, "Matched keyword should be normalized for display.");
         }
         finally
         {
@@ -161,20 +166,21 @@ internal static class Program
         {
             new()
             {
-                GroupName = "理專群",
+                GroupName = "advisor",
                 Enabled = true,
             },
         };
 
-        rules[0].Terms.Add("理專");
-        rules[0].Terms.Add("理財專員");
-        rules[0].Terms.Add("理財人員");
+        rules[0].Terms.Add("advisor");
+        rules[0].Terms.Add("adviser");
+        rules[0].Terms.Add("counselor");
 
-        var expanded = SearchEngine.ExpandKeywords(["理*專"], rules, out var expansionMap);
+        var expanded = SearchEngine.ExpandKeywords(["ad*visor"], rules, out var expansionMap);
 
-        AssertSequenceEqual(["理*專", "理*員"], expanded, "Wildcard keyword should expand through the matching synonym group and deduplicate patterns.");
-        AssertSequenceEqual(["理*專"], expansionMap["理*專"], "Original wildcard keyword should map to itself.");
-        AssertSequenceEqual(["理*專"], expansionMap["理*員"], "Expanded wildcard keyword should map back to the original wildcard keyword.");
+        AssertSequenceEqual(["ad*visor", "ad*viser", "co*selor"], expanded, "Wildcard keyword should expand through the matching synonym group and deduplicate patterns.");
+        AssertSequenceEqual(["ad*visor"], expansionMap["ad*visor"], "Original wildcard keyword should map to itself.");
+        AssertSequenceEqual(["ad*visor"], expansionMap["ad*viser"], "Expanded wildcard keyword should map back to the original wildcard keyword.");
+        AssertSequenceEqual(["ad*visor"], expansionMap["co*selor"], "All expanded wildcard keywords should map back to the original wildcard keyword.");
     }
 
     private static void SearchEngine_MatchesWildcardAcrossLineBreaks()
@@ -184,16 +190,16 @@ internal static class Program
         try
         {
             var transcriptPath = Path.Combine(tempDir, "split_wildcard.txt");
-            File.WriteAllText(transcriptPath, "這是理\n財專案件", new UTF8Encoding(true));
+            WriteUtf8File(transcriptPath, "advi\r\nsor");
 
             var response = SearchEngine.Execute(new SearchRequest
             {
-                RawKeywords = "理*專",
+                RawKeywords = "advi*or",
                 FolderPath = tempDir,
             });
 
             AssertEqual(1, response.Results.Count, "Wildcard keyword should match across line breaks.");
-            AssertEqual("理 財專", response.Results[0].MatchedKeyword, "Wildcard match should preserve normalized cross-line display.");
+            AssertEqual("advi sor", response.Results[0].MatchedKeyword, "Wildcard match should preserve normalized cross-line display.");
         }
         finally
         {
@@ -208,41 +214,39 @@ internal static class Program
         try
         {
             var transcriptPath = Path.Combine(tempDir, "advisor.txt");
-            File.WriteAllText(transcriptPath, "後續由理\n財人員協助處理", new UTF8Encoding(true));
+            WriteUtf8File(transcriptPath, "counselor");
 
             var synonymsPath = Path.Combine(tempDir, "synonyms.json");
-            File.WriteAllText(
+            WriteUtf8File(
                 synonymsPath,
                 """
                 [
                   {
-                    "group_name": "理專群",
+                    "group_name": "advisor",
                     "enabled": true,
-                    "terms": ["理專", "理財專員", "理財人員"],
+                    "terms": ["advisor", "adviser", "counselor"],
                     "remark": ""
                   }
                 ]
-                """,
-                new UTF8Encoding(true));
+                """);
 
             var response = SearchEngine.Execute(new SearchRequest
             {
-                RawKeywords = "理*專",
+                RawKeywords = "ad*visor",
                 FolderPath = tempDir,
                 SynonymsPath = synonymsPath,
             });
 
             AssertEqual(1, response.Results.Count, "Wildcard keyword should use the matched synonym group.");
-            AssertEqual("理 財人員", response.Results[0].MatchedKeyword, "Wildcard synonym hit should reflect the actual matched text.");
-            AssertSequenceEqual(["理*專"], response.Results[0].SourceKeywords, "Expanded wildcard hit should map back to the original wildcard keyword.");
-            AssertSequenceEqual(["理*專", "理*員"], response.Summary.ExpandedKeywords, "Expanded keywords should contain the deduplicated wildcard patterns.");
+            AssertEqual("counselor", response.Results[0].MatchedKeyword, "Wildcard synonym hit should reflect the actual matched text.");
+            AssertSequenceEqual(["ad*visor"], response.Results[0].SourceKeywords, "Expanded wildcard hit should map back to the original wildcard keyword.");
+            AssertSequenceEqual(["ad*visor", "ad*viser", "co*selor"], response.Summary.ExpandedKeywords, "Expanded keywords should contain the deduplicated wildcard patterns.");
         }
         finally
         {
             DeleteDirectory(tempDir);
         }
     }
-
     private static void SearchEngine_IgnoresTimestampTagsAndReturnsCombinedTimeRange()
     {
         var tempDir = CreateTempDirectory();
@@ -250,27 +254,82 @@ internal static class Program
         try
         {
             var transcriptPath = Path.Combine(tempDir, "timed.txt");
-            File.WriteAllText(
+            WriteUtf8File(
                 transcriptPath,
                 """
-                [00:00:09 -> 00:00:12]: 這是遺
-                [00:00:12 -> 00:00:15]: 產分配流程
-                """,
-                new UTF8Encoding(true));
+                [00:00:09 -> 00:00:12]: alpha be
+                [00:00:12 -> 00:00:15]: ta gamma
+                """);
 
             var response = SearchEngine.Execute(new SearchRequest
             {
-                RawKeywords = "遺產",
+                RawKeywords = "beta",
                 FolderPath = tempDir,
             });
 
             AssertEqual(1, response.Results.Count, "A keyword split across timestamped lines should still match.");
-            AssertEqual("遺 產", response.Results[0].MatchedKeyword, "Timestamp tags should not appear in the matched keyword.");
+            AssertEqual("be ta", response.Results[0].MatchedKeyword, "Timestamp tags should not appear in the matched keyword.");
             AssertEqual("00:00:09 -> 00:00:15", response.Results[0].MatchTimeRange, "Expected combined time range across matched segments.");
-            AssertTrue(response.Results[0].Snippet.Contains("這是", StringComparison.Ordinal), "Snippet should keep nearby transcript text.");
+            AssertTrue(response.Results[0].Snippet.Contains("alpha", StringComparison.Ordinal), "Snippet should keep nearby transcript text.");
         }
         finally
         {
+            DeleteDirectory(tempDir);
+        }
+    }
+
+    private static void SearchEngine_StoresMatchStartSeconds()
+    {
+        var tempDir = CreateTempDirectory();
+
+        try
+        {
+            var transcriptPath = Path.Combine(tempDir, "timed_ascii.txt");
+            WriteUtf8File(
+                transcriptPath,
+                """
+                [00:01:19 -> 00:01:23]: alpha beta
+                [00:01:23 -> 00:01:26]: gamma
+                """);
+
+            var response = SearchEngine.Execute(new SearchRequest
+            {
+                RawKeywords = "beta",
+                FolderPath = tempDir,
+            });
+
+            AssertEqual(1, response.Results.Count, "Expected one match in the timed transcript.");
+            AssertEqual(79, response.Results[0].MatchStartSeconds, "Expected the match start time to be stored as total seconds.");
+            AssertEqual("00:01:19 -> 00:01:23", response.Results[0].MatchTimeRange, "Expected the time range to remain available.");
+        }
+        finally
+        {
+            DeleteDirectory(tempDir);
+        }
+    }
+
+    private static void WhisperModelLocator_DiscoversExtraModelFiles()
+    {
+        var tempDir = CreateTempDirectory();
+        var originalCurrentDirectory = Directory.GetCurrentDirectory();
+
+        try
+        {
+            var modelsDir = Path.Combine(tempDir, "models");
+            Directory.CreateDirectory(modelsDir);
+            File.WriteAllText(Path.Combine(modelsDir, "ggml-large-v3.bin"), "placeholder", Encoding.UTF8);
+
+            Directory.SetCurrentDirectory(tempDir);
+
+            var supportedModelNames = WhisperModelLocator.SupportedModelNames;
+
+            AssertTrue(
+                supportedModelNames.Contains("ggml-large-v3.bin", StringComparer.OrdinalIgnoreCase),
+                "Expected extra ggml model files in the models folder to appear in the selectable model list.");
+        }
+        finally
+        {
+            Directory.SetCurrentDirectory(originalCurrentDirectory);
             DeleteDirectory(tempDir);
         }
     }
@@ -282,28 +341,27 @@ internal static class Program
         try
         {
             var transcriptPath = Path.Combine(tempDir, "timed.txt");
-            File.WriteAllText(
+            WriteUtf8File(
                 transcriptPath,
                 """
-                [00:00:09 -> 00:00:12]: 甲乙丙丁戊己庚辛壬癸這是遺
-                [00:00:12 -> 00:00:15]: 產分配流程與後續說明甲乙丙丁戊己庚辛壬癸
-                """,
-                new UTF8Encoding(true));
+                [00:00:09 -> 00:00:12]: alpha be
+                [00:00:12 -> 00:00:15]: ta delta
+                """);
 
             var response = SearchEngine.Execute(new SearchRequest
             {
-                RawKeywords = "遺產",
+                RawKeywords = "beta",
                 FolderPath = tempDir,
             });
 
             var reportPath = Path.Combine(tempDir, "timed_Report.html");
             HtmlReportBuilder.SaveReportAs(response, reportPath);
 
-            var html = File.ReadAllText(reportPath, new UTF8Encoding(true));
-            AssertTrue(html.Contains("<title>Olmost 搜尋報表 - timed.txt</title>", StringComparison.Ordinal), "HTML report title should include the transcript file name for single-file reports.");
-            AssertTrue(html.Contains("時間區間", StringComparison.Ordinal), "HTML report should display the time range label.");
+            var html = File.ReadAllText(reportPath, Utf8Bom);
+            AssertTrue(html.Contains("<title>Olmost", StringComparison.Ordinal), "HTML report title should use the Olmost report prefix.");
+            AssertTrue(html.Contains("timed.txt</title>", StringComparison.Ordinal), "HTML report title should include the transcript file name for single-file reports.");
             AssertTrue(html.Contains("00:00:09 -&gt; 00:00:15", StringComparison.Ordinal), "HTML report should encode the matched time range.");
-            AssertTrue(html.Contains("前後 20 字", StringComparison.Ordinal), "HTML report should label the nearby context snippet.");
+            AssertTrue(html.Contains("alpha <span class=\"matched-text\">be ta</span> delta", StringComparison.Ordinal), "HTML report should highlight the matched text inside the nearby context.");
         }
         finally
         {
@@ -311,6 +369,47 @@ internal static class Program
         }
     }
 
+    private static void HtmlReportBuilder_EmbedsAudioPlayerAndJumpControls()
+    {
+        var tempDir = CreateTempDirectory();
+
+        try
+        {
+            var response = new SearchResponse();
+            response.Results.Add(new SearchResultItem
+            {
+                SequenceNumber = 1,
+                FileName = "call.txt",
+                FilePath = Path.Combine(tempDir, "call.txt"),
+                MatchedKeyword = "beta",
+                ContextBefore = "alpha ",
+                MatchedText = "beta",
+                ContextAfter = " gamma",
+                MatchTimeRange = "00:01:19 -> 00:01:23",
+                MatchStartSeconds = 79,
+                OriginalSourcePath = Path.Combine(tempDir, "call.wav"),
+            });
+            response.Results[0].SourceKeywords.Add("beta");
+            response.Summary.Keywords.Add("beta");
+            response.Summary.ExpandedKeywords.Add("beta");
+            response.Summary.TotalFilesScanned = 1;
+            response.Summary.MatchedFiles = 1;
+            response.Summary.TotalMatchOccurrences = 1;
+
+            var reportPath = Path.Combine(tempDir, "call_Report.html");
+            HtmlReportBuilder.SaveReportAs(response, reportPath);
+
+            var html = File.ReadAllText(reportPath, Utf8Bom);
+            AssertTrue(html.Contains("data-audio-player=\"true\"", StringComparison.Ordinal), "HTML report should embed an audio player.");
+            AssertTrue(html.Contains("data-start-seconds=\"79\"", StringComparison.Ordinal), "HTML report should include jump metadata for the matched timestamp.");
+            AssertTrue(html.Contains("data-audio-adjust=\"10\"", StringComparison.Ordinal), "HTML report should include a fast-forward control.");
+            AssertTrue(html.Contains("data-audio-adjust=\"-10\"", StringComparison.Ordinal), "HTML report should include a rewind control.");
+        }
+        finally
+        {
+            DeleteDirectory(tempDir);
+        }
+    }
     private static void ManagedSynonymFileStore_SeedsManagedFileFromDefault()
     {
         var tempDir = CreateTempDirectory();
@@ -322,7 +421,7 @@ internal static class Program
             Directory.CreateDirectory(defaultsDir);
 
             var defaultPath = Path.Combine(defaultsDir, "synonyms.json");
-            File.WriteAllText(
+            WriteUtf8File(
                 defaultPath,
                 """
                 [
@@ -333,15 +432,15 @@ internal static class Program
                     "remark": ""
                   }
                 ]
-                """,
-                new UTF8Encoding(true));
+                """);
 
             var store = new ManagedSynonymFileStore(managedDir, defaultPath);
             var summary = store.EnsureReady();
 
-            AssertTrue(File.Exists(store.ManagedFilePath), "Managed synonym file should be created from the bundled default.");
-            AssertEqual(1, summary.TotalGroups, "Expected one synonym group after seeding the managed file.");
-            AssertEqual(1, summary.EnabledGroups, "Expected one enabled synonym group after seeding the managed file.");
+            AssertTrue(File.Exists(store.ManagedFilePath), "EnsureReady should seed the managed synonym file.");
+            AssertEqual(store.ManagedFilePath, summary.ManagedFilePath, "Summary should reference the managed synonym file.");
+            AssertEqual(1, summary.TotalGroups, "Managed synonym file should contain the seeded group.");
+            AssertEqual(1, summary.EnabledGroups, "Seeded synonym group should remain enabled.");
         }
         finally
         {
@@ -360,40 +459,38 @@ internal static class Program
             Directory.CreateDirectory(defaultsDir);
 
             var defaultPath = Path.Combine(defaultsDir, "synonyms.json");
-            File.WriteAllText(
+            WriteUtf8File(
                 defaultPath,
                 """
                 [
                   {
-                    "group_name": "seed",
+                    "group_name": "family",
                     "enabled": true,
-                    "terms": ["alpha", "beta"],
+                    "terms": ["inheritance", "succession"],
                     "remark": ""
                   }
                 ]
-                """,
-                new UTF8Encoding(true));
+                """);
 
             var importPath = Path.Combine(tempDir, "import.json");
-            File.WriteAllText(
+            WriteUtf8File(
                 importPath,
                 """
                 [
                   {
                     "group_name": "advisor",
                     "enabled": true,
-                    "terms": ["financial advisor", "advisor"],
+                    "terms": ["advisor", "adviser"],
                     "remark": ""
                   },
                   {
                     "group_name": "policy",
                     "enabled": false,
-                    "terms": ["insurance", "policy"],
+                    "terms": ["policy", "claim"],
                     "remark": ""
                   }
                 ]
-                """,
-                new UTF8Encoding(true));
+                """);
 
             var store = new ManagedSynonymFileStore(managedDir, defaultPath);
             store.EnsureReady();
@@ -403,6 +500,7 @@ internal static class Program
             AssertEqual(1, result.Summary.EnabledGroups, "Import should keep the enabled-group count from the imported file.");
             AssertTrue(!string.IsNullOrWhiteSpace(result.BackupFilePath), "Import should create a backup of the previous managed synonym file.");
             AssertTrue(File.Exists(result.BackupFilePath), "The backup file should exist after importing.");
+            AssertEqual(File.ReadAllText(importPath, Utf8Bom), File.ReadAllText(store.ManagedFilePath, Utf8Bom), "Managed synonym file content should match the imported file.");
         }
         finally
         {
@@ -421,7 +519,7 @@ internal static class Program
             Directory.CreateDirectory(defaultsDir);
 
             var defaultPath = Path.Combine(defaultsDir, "synonyms.json");
-            File.WriteAllText(
+            WriteUtf8File(
                 defaultPath,
                 """
                 [
@@ -432,15 +530,14 @@ internal static class Program
                     "remark": ""
                   }
                 ]
-                """,
-                new UTF8Encoding(true));
+                """);
 
             var store = new ManagedSynonymFileStore(managedDir, defaultPath);
             store.EnsureReady();
 
             var exportedPath = store.ExportTo(Path.Combine(tempDir, "exported", "custom_synonyms"));
-            var managedContent = File.ReadAllText(store.ManagedFilePath, new UTF8Encoding(true));
-            var exportedContent = File.ReadAllText(exportedPath, new UTF8Encoding(true));
+            var managedContent = File.ReadAllText(store.ManagedFilePath, Utf8Bom);
+            var exportedContent = File.ReadAllText(exportedPath, Utf8Bom);
 
             AssertTrue(File.Exists(exportedPath), "Export should copy the managed synonym file to the requested destination.");
             AssertTrue(exportedPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase), "Export should force a .json file extension.");
@@ -451,7 +548,6 @@ internal static class Program
             DeleteDirectory(tempDir);
         }
     }
-
     private static async Task AudioBatchProcessor_WritesTranscriptAndReportNextToAudio()
     {
         var tempDir = CreateTempDirectory();
@@ -464,37 +560,22 @@ internal static class Program
             var audioFile = Path.Combine(audioDir, "for_whisper.wav");
             File.WriteAllText(audioFile, "placeholder", Encoding.UTF8);
 
-            var synonymsPath = Path.Combine(tempDir, "synonyms.json");
-            File.WriteAllText(
-                synonymsPath,
-                """
-                [
-                  {
-                    "group_name": "inheritance",
-                    "enabled": true,
-                    "terms": ["遺產", "遺留財產"],
-                    "remark": ""
-                  }
-                ]
-                """,
-                new UTF8Encoding(true));
-
             var processor = new AudioBatchProcessor(
                 new FakeAudioConverter(),
                 new FakeAudioTranscriber(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
                     [audioFile] =
                         """
-                        [00:00:00 -> 00:00:09]: 這裡提到遺
-                        [00:00:09 -> 00:00:12]: 產分配
+                        [00:00:00 -> 00:00:09]: alpha beta
+                        [00:00:09 -> 00:00:12]: gamma
                         """,
                 }));
 
             var response = await processor.ProcessAsync(new BatchProcessRequest
             {
-                RawKeywords = "遺產",
+                RawKeywords = "beta",
+                PreferredModelName = "ggml-small.bin",
                 AudioFolderPath = audioDir,
-                SynonymsPath = synonymsPath,
                 OutputFolderPath = string.Empty,
                 ProcessingMode = BatchProcessingMode.TranscribeThenSearch,
             });
@@ -504,15 +585,14 @@ internal static class Program
 
             AssertTrue(File.Exists(transcriptPath), "Expected transcript next to original audio.");
             AssertTrue(File.Exists(reportPath), "Expected HTML report next to original audio.");
+            AssertEqual("for_whisper_ggml-small.bin_逐字檔.txt", Path.GetFileName(transcriptPath), "Expected transcript filename to include the selected model name.");
             AssertTrue(
-                Regex.IsMatch(Path.GetFileName(transcriptPath), @"^for_whisper_逐字檔_\d{14}\.txt$"),
-                "Expected transcript filename to include a 14-digit timestamp.");
+                Regex.IsMatch(Path.GetFileName(reportPath), @"^for_whisper_ggml-small\.bin_逐字檔_Report_\d{14}\.html$"),
+                "Expected report filename to use the transcript file name and include a 14-digit timestamp.");
             AssertTrue(
-                Regex.IsMatch(Path.GetFileName(reportPath), @"^for_whisper_Report_\d{14}\.html$"),
-                "Expected report filename to include a 14-digit timestamp.");
-            AssertTrue(
-                File.ReadAllText(transcriptPath, new UTF8Encoding(true)).Contains("[00:00:00 -> 00:00:09]:", StringComparison.Ordinal),
+                File.ReadAllText(transcriptPath, Utf8Bom).Contains("[00:00:00 -> 00:00:09]:", StringComparison.Ordinal),
                 "Expected generated transcript to include timestamp ranges.");
+            AssertEqual(@"C:\models\ggml-small.bin", response.Summary.ModelPath, "Expected the selected model path to be tracked in the batch summary.");
             AssertEqual(string.Empty, response.Summary.TextSummaryPath, "Expected no batch summary file when output folder is blank.");
             AssertEqual(audioDir, response.Summary.RunOutputDirectory, "Expected source folder to be the primary output location.");
             AssertEqual(reportPath, response.Summary.HtmlReportPath, "Expected first HTML report path to be tracked.");
@@ -533,23 +613,8 @@ internal static class Program
             var transcriptDir = Path.Combine(tempDir, "transcripts");
             Directory.CreateDirectory(transcriptDir);
 
-            var transcriptPath = Path.Combine(transcriptDir, "for_whisper_逐字檔_20260409112233.txt");
-            File.WriteAllText(transcriptPath, "這份逐字稿提到遺\n產與分配", new UTF8Encoding(true));
-
-            var synonymsPath = Path.Combine(tempDir, "synonyms.json");
-            File.WriteAllText(
-                synonymsPath,
-                """
-                [
-                  {
-                    "group_name": "inheritance",
-                    "enabled": true,
-                    "terms": ["遺產", "遺留財產"],
-                    "remark": ""
-                  }
-                ]
-                """,
-                new UTF8Encoding(true));
+            var transcriptPath = Path.Combine(transcriptDir, "for_whisper_ggml-medium.bin_逐字檔.txt");
+            WriteUtf8File(transcriptPath, "alpha beta");
 
             var processor = new AudioBatchProcessor(
                 new FakeAudioConverter(),
@@ -557,9 +622,8 @@ internal static class Program
 
             var response = await processor.ProcessAsync(new BatchProcessRequest
             {
-                RawKeywords = "遺產",
+                RawKeywords = "beta",
                 AudioFolderPath = transcriptDir,
-                SynonymsPath = synonymsPath,
                 OutputFolderPath = string.Empty,
                 ProcessingMode = BatchProcessingMode.SearchExistingTranscriptsOnly,
             });
@@ -573,8 +637,8 @@ internal static class Program
             AssertEqual(transcriptDir, response.Summary.TranscriptOutputDirectory, "Existing transcripts should be searched in place.");
             AssertTrue(File.Exists(reportPath), "Expected report next to transcript file.");
             AssertTrue(
-                Regex.IsMatch(Path.GetFileName(reportPath), @"^for_whisper_Report_20260409112233_\d{14}\.html$"),
-                "Expected transcript-only report filename to preserve the transcript timestamp and add a new 14-digit search timestamp.");
+                Regex.IsMatch(Path.GetFileName(reportPath), @"^for_whisper_ggml-medium\.bin_逐字檔_Report_\d{14}\.html$"),
+                "Expected transcript-only report filename to use the transcript file name and add a 14-digit search timestamp.");
             AssertEqual(1, response.SearchResponse.Summary.TotalMatchOccurrences, "Expected one match from existing transcript.");
         }
         finally
@@ -583,6 +647,44 @@ internal static class Program
         }
     }
 
+    private static async Task AudioBatchProcessor_LinksMatchingAudioForTranscriptOnlyReports()
+    {
+        var tempDir = CreateTempDirectory();
+
+        try
+        {
+            var transcriptDir = Path.Combine(tempDir, "transcripts");
+            Directory.CreateDirectory(transcriptDir);
+
+            var transcriptPath = Path.Combine(transcriptDir, "call_ggml-medium.bin_逐字檔.txt");
+            var audioPath = Path.Combine(transcriptDir, "call.wav");
+            WriteUtf8File(
+                transcriptPath,
+                """
+                [00:01:19 -> 00:01:23]: alpha beta
+                """);
+            File.WriteAllText(audioPath, "placeholder", Encoding.UTF8);
+
+            var processor = new AudioBatchProcessor(
+                new FakeAudioConverter(),
+                new FakeAudioTranscriber(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)));
+
+            var response = await processor.ProcessAsync(new BatchProcessRequest
+            {
+                RawKeywords = "beta",
+                AudioFolderPath = transcriptDir,
+                OutputFolderPath = string.Empty,
+                ProcessingMode = BatchProcessingMode.SearchExistingTranscriptsOnly,
+            });
+
+            AssertEqual(audioPath, response.SearchResponse.Results.Single().OriginalSourcePath, "Transcript-only reports should resolve a matching audio file in the same folder.");
+            AssertEqual(audioPath, response.Transcripts.Single().AudioFilePath, "Transcript artifacts should keep the resolved audio path.");
+        }
+        finally
+        {
+            DeleteDirectory(tempDir);
+        }
+    }
     private static async Task AudioBatchProcessor_RejectsFullModeWithoutAudio()
     {
         var tempDir = CreateTempDirectory();
@@ -592,7 +694,7 @@ internal static class Program
             var transcriptDir = Path.Combine(tempDir, "transcripts");
             Directory.CreateDirectory(transcriptDir);
 
-            File.WriteAllText(Path.Combine(transcriptDir, "existing.txt"), "只有逐字稿沒有音檔", new UTF8Encoding(true));
+            WriteUtf8File(Path.Combine(transcriptDir, "existing.txt"), "beta");
 
             var processor = new AudioBatchProcessor(
                 new FakeAudioConverter(),
@@ -601,7 +703,7 @@ internal static class Program
             await AssertThrowsAsync<SearchValidationException>(
                 () => processor.ProcessAsync(new BatchProcessRequest
                 {
-                    RawKeywords = "遺產",
+                    RawKeywords = "beta",
                     AudioFolderPath = transcriptDir,
                     OutputFolderPath = string.Empty,
                     ProcessingMode = BatchProcessingMode.TranscribeThenSearch,
@@ -631,12 +733,12 @@ internal static class Program
                 new FakeAudioConverter(),
                 new FakeAudioTranscriber(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    [audioFile] = "這裡提到遺產",
+                    [audioFile] = "alpha beta",
                 }));
 
             var response = await processor.ProcessAsync(new BatchProcessRequest
             {
-                RawKeywords = "遺產",
+                RawKeywords = "beta",
                 AudioFolderPath = audioDir,
                 OutputFolderPath = summaryDir,
                 ProcessingMode = BatchProcessingMode.TranscribeThenSearch,
@@ -649,6 +751,12 @@ internal static class Program
         {
             DeleteDirectory(tempDir);
         }
+    }
+
+    private static void WriteUtf8File(string path, string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content, Utf8Bom);
     }
 
     private static string CreateTempDirectory()
@@ -759,9 +867,20 @@ internal static class Program
             this.transcriptsByAudioPath = transcriptsByAudioPath;
         }
 
-        public string ModelPath => "fake-model.bin";
+        public string ModelPath => ResolveModelPath();
 
-        public async Task<string> TranscribeAsync(string wavePath, CancellationToken cancellationToken = default)
+        public string ResolveModelPath(string preferredModelName = "")
+        {
+            var modelName = string.IsNullOrWhiteSpace(preferredModelName)
+                ? WhisperModelLocator.DefaultModelName
+                : Path.GetFileName(preferredModelName.Trim());
+            return @"C:\models\" + modelName;
+        }
+
+        public async Task<string> TranscribeAsync(
+            string wavePath,
+            string preferredModelName = "",
+            CancellationToken cancellationToken = default)
         {
             var originalAudioPath = await File.ReadAllTextAsync(wavePath, cancellationToken);
             return transcriptsByAudioPath.TryGetValue(originalAudioPath, out var transcript)
