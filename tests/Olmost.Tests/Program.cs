@@ -20,6 +20,7 @@ internal static class Program
         RunTest("SearchEngine uses synonym group for wildcard keyword", SearchEngine_UsesSynonymGroupForWildcardKeyword);
         RunTest("SearchEngine ignores timestamp tags and returns combined time range", SearchEngine_IgnoresTimestampTagsAndReturnsCombinedTimeRange);
         RunTest("SearchEngine stores match start seconds", SearchEngine_StoresMatchStartSeconds);
+        RunTest("SearchEngine stores extended after-context for detail preview", SearchEngine_StoresExtendedAfterContextForDetailPreview);
         RunTest("WhisperModelLocator discovers extra model files", WhisperModelLocator_DiscoversExtraModelFiles);
         RunTest("HTML report lists time range and nearby context", HtmlReportBuilder_ListsTimeRangeAndNearbyContext);
         RunTest("HTML report embeds audio player and jump controls", HtmlReportBuilder_EmbedsAudioPlayerAndJumpControls);
@@ -308,6 +309,33 @@ internal static class Program
         }
     }
 
+    private static void SearchEngine_StoresExtendedAfterContextForDetailPreview()
+    {
+        var tempDir = CreateTempDirectory();
+
+        try
+        {
+            var transcriptPath = Path.Combine(tempDir, "detail.txt");
+            var afterText = new string('x', 120);
+            WriteUtf8File(transcriptPath, "12345678901234567890beta" + afterText);
+
+            var response = SearchEngine.Execute(new SearchRequest
+            {
+                RawKeywords = "beta",
+                FolderPath = tempDir,
+            });
+
+            AssertEqual(1, response.Results.Count, "Expected one match for detail preview validation.");
+            AssertEqual(new string('x', 20), response.Results[0].ContextAfter, "Nearby context should remain at 20 characters.");
+            AssertEqual(new string('x', 100), response.Results[0].DetailContextAfter, "Detail preview should store 100 characters after the match.");
+            AssertTrue(response.Results[0].HasDetailTrailingEllipsis, "Detail preview should keep track of remaining hidden text.");
+        }
+        finally
+        {
+            DeleteDirectory(tempDir);
+        }
+    }
+
     private static void WhisperModelLocator_DiscoversExtraModelFiles()
     {
         var tempDir = CreateTempDirectory();
@@ -361,7 +389,11 @@ internal static class Program
             AssertTrue(html.Contains("<title>Olmost", StringComparison.Ordinal), "HTML report title should use the Olmost report prefix.");
             AssertTrue(html.Contains("timed.txt</title>", StringComparison.Ordinal), "HTML report title should include the transcript file name for single-file reports.");
             AssertTrue(html.Contains("00:00:09 -&gt; 00:00:15", StringComparison.Ordinal), "HTML report should encode the matched time range.");
-            AssertTrue(html.Contains("alpha <span class=\"matched-text\">be ta</span> delta", StringComparison.Ordinal), "HTML report should highlight the matched text inside the nearby context.");
+            AssertTrue(html.Contains("class=\"match-detail\" tabindex=\"0\"", StringComparison.Ordinal), "HTML report should wrap the matched text with a detail hover target.");
+            AssertTrue(html.Contains("class=\"match-popover\"", StringComparison.Ordinal), "HTML report should include a floating detail preview.");
+            AssertTrue(html.Contains("class=\"occurrence-grid\"", StringComparison.Ordinal), "HTML report should arrange match cards inside a responsive grid.");
+            AssertTrue(!html.Contains("對應查詢詞", StringComparison.Ordinal), "HTML report should not render the source keyword row.");
+            AssertTrue(!html.Contains("移入紅字可細看上文 20 字與下文 100 字", StringComparison.Ordinal), "HTML report should not render the inline detail hint.");
         }
         finally
         {
@@ -385,8 +417,10 @@ internal static class Program
                 ContextBefore = "alpha ",
                 MatchedText = "beta",
                 ContextAfter = " gamma",
+                DetailContextAfter = " gamma delta epsilon",
                 MatchTimeRange = "00:01:19 -> 00:01:23",
                 MatchStartSeconds = 79,
+                HasDetailTrailingEllipsis = true,
                 OriginalSourcePath = Path.Combine(tempDir, "call.wav"),
             });
             response.Results[0].SourceKeywords.Add("beta");
@@ -404,6 +438,7 @@ internal static class Program
             AssertTrue(html.Contains("data-start-seconds=\"79\"", StringComparison.Ordinal), "HTML report should include jump metadata for the matched timestamp.");
             AssertTrue(html.Contains("data-audio-adjust=\"10\"", StringComparison.Ordinal), "HTML report should include a fast-forward control.");
             AssertTrue(html.Contains("data-audio-adjust=\"-10\"", StringComparison.Ordinal), "HTML report should include a rewind control.");
+            AssertTrue(html.Contains("alpha <span class=\"matched-text\">beta</span> gamma delta epsilon...", StringComparison.Ordinal), "HTML report detail preview should include the extended after-context.");
         }
         finally
         {

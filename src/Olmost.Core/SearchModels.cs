@@ -124,6 +124,8 @@ public sealed class SearchResultItem
 
     public string ContextAfter { get; set; } = string.Empty;
 
+    public string DetailContextAfter { get; set; } = string.Empty;
+
     public string MatchTimeRange { get; set; } = string.Empty;
 
     public int? MatchStartSeconds { get; set; }
@@ -131,6 +133,8 @@ public sealed class SearchResultItem
     public bool HasLeadingEllipsis { get; set; }
 
     public bool HasTrailingEllipsis { get; set; }
+
+    public bool HasDetailTrailingEllipsis { get; set; }
 
     public int MatchIndex { get; set; }
 

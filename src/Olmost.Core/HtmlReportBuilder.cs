@@ -49,40 +49,49 @@ public static class HtmlReportBuilder
         html.AppendLine("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />");
         html.AppendLine("  <title>" + Encode(reportTitle) + "</title>");
         html.AppendLine("  <style>");
-        html.AppendLine("    :root { color-scheme: light; --bg: #f4f7fb; --panel: #ffffff; --panel-muted: #eff5ff; --border: #d7deea; --text: #1f2937; --subtle: #5b6472; --primary: #1d4ed8; --primary-soft: #dbeafe; --danger: #b91c1c; --danger-soft: #fee2e2; --shadow: 0 12px 28px rgba(15, 23, 42, 0.08); }");
+        html.AppendLine("    :root { color-scheme: light; --bg: #f4f7fb; --panel: rgba(255, 255, 255, 0.94); --panel-muted: #f3f7ff; --border: #d8e1ee; --border-strong: #c8d5e6; --text: #172033; --subtle: #5d687a; --primary: #1d4ed8; --primary-soft: #dbeafe; --danger: #b91c1c; --danger-soft: #fee2e2; --shadow: 0 10px 24px rgba(15, 23, 42, 0.06); --shadow-float: 0 20px 40px rgba(15, 23, 42, 0.16); }");
         html.AppendLine("    * { box-sizing: border-box; }");
-        html.AppendLine("    body { margin: 0; padding: 24px; font-family: 'Microsoft JhengHei UI', sans-serif; background: linear-gradient(180deg, #f8fbff 0%, var(--bg) 100%); color: var(--text); }");
-        html.AppendLine("    .page { max-width: 1080px; margin: 0 auto; }");
-        html.AppendLine("    h1 { margin: 0 0 8px; font-size: 28px; }");
-        html.AppendLine("    .summary, .file-group { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; box-shadow: var(--shadow); }");
-        html.AppendLine("    .summary { margin-bottom: 18px; }");
-        html.AppendLine("    .summary-row, .meta { margin: 6px 0; line-height: 1.7; word-break: break-word; }");
-        html.AppendLine("    .file-group { margin-bottom: 18px; }");
-        html.AppendLine("    .file-title { font-size: 18px; font-weight: 700; margin-bottom: 8px; }");
-        html.AppendLine("    .audio-panel { margin: 16px 0 18px; padding: 16px; border: 1px solid #c7d7f7; border-radius: 14px; background: linear-gradient(180deg, #f8fbff 0%, var(--panel-muted) 100%); }");
+        html.AppendLine("    body { margin: 0; padding: 20px; font-family: 'Microsoft JhengHei UI', sans-serif; background: linear-gradient(180deg, #f8fbff 0%, var(--bg) 100%); color: var(--text); }");
+        html.AppendLine("    .page { max-width: 1280px; margin: 0 auto; }");
+        html.AppendLine("    h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: 0.01em; }");
+        html.AppendLine("    .summary, .file-group { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow); backdrop-filter: blur(10px); }");
+        html.AppendLine("    .summary { display: grid; gap: 4px; margin-bottom: 14px; }");
+        html.AppendLine("    .summary-row, .meta { margin: 0; font-size: 14px; line-height: 1.6; word-break: break-word; }");
+        html.AppendLine("    .file-group { display: grid; gap: 8px; margin-bottom: 14px; }");
+        html.AppendLine("    .file-title { font-size: 16px; font-weight: 700; margin-bottom: 6px; }");
+        html.AppendLine("    .audio-panel { margin: 12px 0 14px; padding: 12px 14px; border: 1px solid #cddaf2; border-radius: 12px; background: linear-gradient(180deg, #fbfdff 0%, var(--panel-muted) 100%); }");
         html.AppendLine("    .audio-panel.audio-panel-empty { border-style: dashed; background: #f8fafc; }");
-        html.AppendLine("    .audio-title { font-size: 16px; font-weight: 700; margin-bottom: 6px; }");
-        html.AppendLine("    .audio-subtitle { color: var(--subtle); line-height: 1.6; word-break: break-all; margin-bottom: 12px; }");
-        html.AppendLine("    .audio-panel audio { width: 100%; margin-bottom: 10px; }");
-        html.AppendLine("    .audio-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }");
-        html.AppendLine("    .audio-step-button, .jump-button { appearance: none; border: 0; border-radius: 999px; cursor: pointer; font: inherit; }");
-        html.AppendLine("    .audio-step-button { padding: 8px 14px; background: #e2e8f0; color: var(--text); }");
+        html.AppendLine("    .audio-title { font-size: 14px; font-weight: 700; margin-bottom: 4px; }");
+        html.AppendLine("    .audio-subtitle { color: var(--subtle); font-size: 13px; line-height: 1.55; word-break: break-all; margin-bottom: 10px; }");
+        html.AppendLine("    .audio-panel audio { width: 100%; margin-bottom: 8px; }");
+        html.AppendLine("    .audio-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }");
+        html.AppendLine("    .audio-step-button, .jump-button { appearance: none; border: 0; border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; line-height: 1; }");
+        html.AppendLine("    .audio-step-button { padding: 8px 12px; background: #e8edf5; color: var(--text); }");
         html.AppendLine("    .audio-step-button:hover, .jump-button:hover { filter: brightness(0.98); }");
-        html.AppendLine("    .audio-status { color: var(--subtle); line-height: 1.6; }");
+        html.AppendLine("    .audio-status { color: var(--subtle); font-size: 13px; line-height: 1.55; }");
         html.AppendLine("    .audio-status[data-state='error'] { color: var(--danger); }");
-        html.AppendLine("    .occurrence { margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--border); }");
-        html.AppendLine("    .occurrence:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }");
-        html.AppendLine("    .occurrence-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }");
-        html.AppendLine("    .jump-button { padding: 8px 14px; background: var(--primary); color: #ffffff; font-weight: 700; }");
-        html.AppendLine("    .time-chip { display: inline-flex; align-items: center; min-height: 36px; padding: 8px 14px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-weight: 700; }");
+        html.AppendLine("    .occurrence-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }");
+        html.AppendLine("    .occurrence { display: grid; gap: 6px; min-width: 0; padding: 12px; border: 1px solid #dbe4f0; border-radius: 12px; background: rgba(255, 255, 255, 0.92); box-shadow: 0 6px 16px rgba(15, 23, 42, 0.04); }");
+        html.AppendLine("    .occurrence-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 2px; }");
+        html.AppendLine("    .jump-button { padding: 8px 12px; background: var(--primary); color: #ffffff; font-weight: 700; }");
+        html.AppendLine("    .time-chip { display: inline-flex; align-items: center; min-height: 32px; padding: 7px 12px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: 13px; }");
         html.AppendLine("    .time-chip.time-chip-muted { background: #e5e7eb; color: #4b5563; }");
-        html.AppendLine("    .time-hint { color: var(--subtle); }");
-        html.AppendLine("    .snippet { margin-top: 12px; padding: 12px 14px; background: #f8fafc; border-left: 4px solid #2563eb; border-radius: 10px; line-height: 1.8; word-break: break-word; }");
-        html.AppendLine("    .matched-text { color: #dc2626; font-weight: 700; }");
+        html.AppendLine("    .time-hint { color: var(--subtle); font-size: 13px; }");
+        html.AppendLine("    .meta-note { color: var(--subtle); font-size: 12px; margin-left: 6px; }");
+        html.AppendLine("    .snippet { position: relative; margin-top: 4px; padding: 10px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3px solid #2563eb; border-radius: 10px; font-size: 14px; line-height: 1.72; word-break: break-word; }");
+        html.AppendLine("    .match-detail { position: relative; display: inline-block; cursor: zoom-in; outline: none; }");
+        html.AppendLine("    .matched-text { color: #c2410c; font-weight: 700; padding: 0 2px; border-radius: 4px; background: linear-gradient(180deg, rgba(255, 237, 213, 0) 0%, rgba(255, 237, 213, 0.96) 100%); }");
+        html.AppendLine("    .match-detail:hover .matched-text, .match-detail:focus-within .matched-text { color: #9a3412; }");
+        html.AppendLine("    .match-popover { position: absolute; top: calc(100% + 10px); left: 50%; z-index: 20; width: min(420px, calc(100vw - 40px)); padding: 12px 14px; border: 1px solid rgba(37, 99, 235, 0.16); border-radius: 12px; background: rgba(255, 255, 255, 0.98); box-shadow: var(--shadow-float); opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 8px); transition: opacity 160ms ease, transform 160ms ease, visibility 160ms ease; }");
+        html.AppendLine("    .match-popover::before { content: ''; position: absolute; top: -7px; left: 50%; width: 12px; height: 12px; border-top: 1px solid rgba(37, 99, 235, 0.16); border-left: 1px solid rgba(37, 99, 235, 0.16); background: rgba(255, 255, 255, 0.98); transform: translateX(-50%) rotate(45deg); }");
+        html.AppendLine("    .match-detail:hover .match-popover, .match-detail:focus-within .match-popover { opacity: 1; visibility: visible; transform: translate(-50%, 0); }");
+        html.AppendLine("    .match-popover-label { display: block; margin-bottom: 8px; color: var(--primary); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }");
+        html.AppendLine("    .match-popover-body { display: block; color: var(--text); line-height: 1.75; }");
         html.AppendLine("    a { color: var(--primary); text-decoration: none; }");
         html.AppendLine("    a:hover { text-decoration: underline; }");
-        html.AppendLine("    .empty { padding: 24px; background: var(--panel); border: 1px dashed #cbd5e1; border-radius: 16px; box-shadow: var(--shadow); }");
-        html.AppendLine("    @media (max-width: 720px) { body { padding: 16px; } .summary, .file-group { padding: 16px; } .occurrence-top { align-items: stretch; } .jump-button, .time-chip { width: 100%; justify-content: center; } }");
+        html.AppendLine("    .empty { padding: 18px; background: var(--panel); border: 1px dashed #cbd5e1; border-radius: 14px; box-shadow: var(--shadow); }");
+        html.AppendLine("    @media (max-width: 980px) { .page { max-width: 100%; } .occurrence-grid { grid-template-columns: minmax(0, 1fr); } }");
+        html.AppendLine("    @media (max-width: 720px) { body { padding: 14px; } .summary, .file-group { padding: 13px; } .occurrence-grid { gap: 10px; } .occurrence-top { align-items: stretch; } .jump-button, .time-chip { width: 100%; justify-content: center; } .match-popover { left: 0; width: min(100%, calc(100vw - 44px)); transform: translateY(8px); } .match-popover::before { left: 20px; transform: rotate(45deg); } .match-detail:hover .match-popover, .match-detail:focus-within .match-popover { transform: translateY(0); } }");
         html.AppendLine("  </style>");
         html.AppendLine("</head>");
         html.AppendLine("<body>");
@@ -139,10 +148,12 @@ public static class HtmlReportBuilder
             AppendEmptyAudioPanel(html);
         }
 
+        html.AppendLine("      <div class=\"occurrence-grid\">");
         foreach (var item in group.Results)
         {
             AppendOccurrence(html, item, string.IsNullOrWhiteSpace(group.OriginalSourcePath) ? null : audioPlayerId);
         }
+        html.AppendLine("      </div>");
 
         html.AppendLine("    </div>");
     }
@@ -196,14 +207,11 @@ public static class HtmlReportBuilder
 
         html.AppendLine("        </div>");
         html.AppendLine("        <div class=\"meta\"><strong>命中詞：</strong>" + Encode(item.MatchedKeyword) + "</div>");
-        html.AppendLine("        <div class=\"meta\"><strong>對應查詢詞：</strong>" + Encode(string.Join(", ", item.SourceKeywords)) + "</div>");
-
         if (!string.IsNullOrWhiteSpace(item.MatchTimeRange))
         {
             html.AppendLine("        <div class=\"meta\"><strong>時間區間：</strong>" + Encode(item.MatchTimeRange) + "</div>");
         }
 
-        html.AppendLine("        <div class=\"meta\"><strong>前後 20 字：</strong></div>");
         html.AppendLine("        <div class=\"snippet\">" + BuildSnippetHtml(item) + "</div>");
         html.AppendLine("      </div>");
     }
@@ -228,12 +236,40 @@ public static class HtmlReportBuilder
         }
 
         html.Append(Encode(item.ContextBefore));
+        html.Append("<span class=\"match-detail\" tabindex=\"0\">");
         html.Append("<span class=\"matched-text\">");
         html.Append(Encode(item.MatchedText));
+        html.Append("</span>");
+        html.Append("<span class=\"match-popover\"><span class=\"match-popover-label\">細看片段</span><span class=\"match-popover-body\">");
+        html.Append(BuildDetailSnippetHtml(item));
+        html.Append("</span></span>");
         html.Append("</span>");
         html.Append(Encode(item.ContextAfter));
 
         if (item.HasTrailingEllipsis)
+        {
+            html.Append("...");
+        }
+
+        return html.ToString();
+    }
+
+    private static string BuildDetailSnippetHtml(SearchResultItem item)
+    {
+        var html = new StringBuilder();
+
+        if (item.HasLeadingEllipsis)
+        {
+            html.Append("...");
+        }
+
+        html.Append(Encode(item.ContextBefore));
+        html.Append("<span class=\"matched-text\">");
+        html.Append(Encode(item.MatchedText));
+        html.Append("</span>");
+        html.Append(Encode(item.DetailContextAfter));
+
+        if (item.HasDetailTrailingEllipsis)
         {
             html.Append("...");
         }

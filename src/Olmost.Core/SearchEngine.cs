@@ -843,17 +843,21 @@ public static class SearchEngine
     private static void FillSnippetParts(SearchResultItem result, string content, int matchIndex, int matchLength)
     {
         const int ContextLength = 20;
+        const int DetailContextAfterLength = 100;
 
         var beforeStartIndex = Math.Max(0, matchIndex - ContextLength);
         var beforeLength = matchIndex - beforeStartIndex;
         var afterStartIndex = matchIndex + matchLength;
         var afterLength = Math.Min(ContextLength, Math.Max(0, content.Length - afterStartIndex));
+        var detailAfterLength = Math.Min(DetailContextAfterLength, Math.Max(0, content.Length - afterStartIndex));
 
         result.ContextBefore = NormalizeSnippetPart(content.Substring(beforeStartIndex, beforeLength));
         result.MatchedText = NormalizeSnippetPart(content.Substring(matchIndex, matchLength));
         result.ContextAfter = NormalizeSnippetPart(content.Substring(afterStartIndex, afterLength));
+        result.DetailContextAfter = NormalizeSnippetPart(content.Substring(afterStartIndex, detailAfterLength));
         result.HasLeadingEllipsis = beforeStartIndex > 0;
         result.HasTrailingEllipsis = afterStartIndex + afterLength < content.Length;
+        result.HasDetailTrailingEllipsis = afterStartIndex + detailAfterLength < content.Length;
     }
 
     private static void FillMatchTimeRange(SearchResultItem result, SearchDocument document, int matchIndex, int matchLength)

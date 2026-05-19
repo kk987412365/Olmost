@@ -577,10 +577,12 @@ public sealed class AudioBatchProcessor : IAudioBatchProcessor
             ContextBefore = source.ContextBefore,
             MatchedText = source.MatchedText,
             ContextAfter = source.ContextAfter,
+            DetailContextAfter = source.DetailContextAfter,
             MatchTimeRange = source.MatchTimeRange,
             MatchStartSeconds = source.MatchStartSeconds,
             HasLeadingEllipsis = source.HasLeadingEllipsis,
             HasTrailingEllipsis = source.HasTrailingEllipsis,
+            HasDetailTrailingEllipsis = source.HasDetailTrailingEllipsis,
             MatchIndex = source.MatchIndex,
             OriginalSourcePath = source.OriginalSourcePath,
         };
